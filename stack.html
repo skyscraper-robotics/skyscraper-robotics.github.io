@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/site.css?v=4">
+  <link rel="stylesheet" href="assets/css/site.css?v=5">
 </head>
 <body>
 <a class="skip" href="#main">Skip to the content</a>
@@ -42,11 +42,12 @@
       <li><a href="#overview"><span>01</span>Architecture</a></li>
       <li><a href="#graph"><span>02</span>ROS graph</a></li>
       <li><a href="#perception"><span>03</span>Perception</a></li>
-      <li><a href="#orchestrator"><span>04</span>Orchestrator</a></li>
-      <li><a href="#motion"><span>05</span>Planning + motion</a></li>
-      <li><a href="#calibration"><span>06</span>Calibration + safety</a></li>
-      <li><a href="#testing"><span>07</span>Testing</a></li>
-      <li><a href="#reference"><span>08</span>Reference</a></li>
+      <li><a href="#addons"><span>04</span>Add-ons</a></li>
+      <li><a href="#orchestrator"><span>05</span>Orchestrator</a></li>
+      <li><a href="#motion"><span>06</span>Planning + motion</a></li>
+      <li><a href="#calibration"><span>07</span>Calibration + safety</a></li>
+      <li><a href="#testing"><span>08</span>Testing</a></li>
+      <li><a href="#reference"><span>09</span>Reference</a></li>
     </ol>
   </div>
 </section>
@@ -184,7 +185,7 @@ ros2 run perception hsv_tuner --ros-args -p color:=green</pre>
     <div class="floor-head">
       <p class="eyebrow"><span class="fl">03</span> Perception</p>
       <h2>Finding a block: color picks the points, depth gives the pose</h2>
-      <p class="lede"><code>block_detector</code> runs on every cloud (throttled to about 10 Hz) and publishes one PoseArray per color. No learned models and no tags.</p>
+      <p class="lede"><code>block_detector</code> runs on every cloud (throttled to about 10 Hz) and publishes one PoseArray per color. No learned models and no tags; the <a href="#addons">SAM 2 add-on</a> swaps in a segmentation model.</p>
     </div>
 
     <div class="steps5">
@@ -287,12 +288,89 @@ v₁ = top eigenvector of cov(F_xy)
   </div>
 </section>
 
-<!-- ═════════════ 04 ORCHESTRATOR ═════════════ -->
-<section class="floor dark" id="orchestrator" data-floor="Orchestrator">
+<!-- ═════════════ 04 ADD-ONS ═════════════ -->
+<section class="floor alt" id="addons" data-floor="Add-ons">
   <span class="sheet-no">Sheet S4</span>
   <div class="wrap">
     <div class="floor-head">
-      <p class="eyebrow"><span class="fl">04</span> Orchestrator</p>
+      <p class="eyebrow"><span class="fl">04</span> Add-ons</p>
+      <h2>Add-on: SAM 2 segmentation. Color says where, SAM 2 draws the outline</h2>
+      <p class="lede">The demo run uses HSV, as described in the rest of this page. As an add-on, on the repo's <a href="https://github.com/vihaanm23/106a_finalproj/tree/SAM2">SAM2 branch</a>, <code>block_detector</code> segments blocks with Meta's SAM 2 (<code>sam2.1_hiera_tiny</code>) instead of HSV thresholds. Nothing is trained or labelled, everything downstream of detection is unchanged, and <code>segmenter:=hsv</code> switches back at launch.</p>
+    </div>
+    <p class="callout" style="margin-bottom:clamp(36px, 4vw, 52px)"><b>Optional, for better accuracy.</b> The demo runs without it. Turning it on gives more accurate block poses: SAM 2 outlines the whole block, so glare, shadows or partly covered color no longer pull the measured center sideways.</p>
+
+    <div class="cols cols-7-5">
+      <div class="prose">
+        <h3 style="margin-bottom:12px">Why</h3>
+        <p>With HSV, the thresholds decide a block's outline pixel by pixel. Glare, a shadow, or color that stops short of an edge cuts pieces off the mask, and the measured center slides toward what is left.</p>
+        <p>With the add-on, color only answers <em>where</em> a block of that color is and drops one prompt point there. SAM 2 draws the outline from the image itself, so the whole top face ends up in the mask. The HSV ranges now only need to catch part of each block, so they can be set wide.</p>
+      </div>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th></th><th>HSV (demo)</th><th>SAM 2 add-on</th></tr></thead>
+          <tbody>
+            <tr><td>Outline from</td><td>per-pixel color thresholds</td><td>a SAM 2 mask</td></tr>
+            <tr><td>HSV ranges must</td><td>cover the whole top face</td><td>hit part of each block</td></tr>
+            <tr><td>Detector frame rate</td><td>up to 10 Hz</td><td>about 1–2 Hz on a CPU</td></tr>
+            <tr><td>Needs</td><td>NumPy, OpenCV</td><td>+ torch, SAM 2, a checkpoint</td></tr>
+            <tr><td>Inputs</td><td>colored point cloud</td><td>+ color image, <code>camera_info</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="sub">
+      <h3 style="margin-bottom:8px">One frame, from image to block poses</h3>
+      <p class="muted" style="margin-bottom:22px">From <code>perception/sam2_segmenter.py</code>. The output is the same PoseArray per color, so the snapshot, orchestrator and motion code don't change.</p>
+      <ol class="cycle">
+        <li><b>PAIR</b><span>Each point cloud is matched with the color image taken within 50 ms of it.</span></li>
+        <li><b>ENCODE</b><span>The color image is scaled to 960 px wide and run through SAM 2's image encoder once.</span></li>
+        <li><b>PROMPT</b><span>Per color: pixels in the HSV range <em>and</em> under a cloud point above the table form blobs. Each blob's most central interior pixel becomes one prompt point.</span></li>
+        <li><b>SEGMENT</b><span>SAM 2 returns 3 candidate masks per prompt, for example a patch, the block, or the block plus whatever touches it.</span></li>
+        <li><b>PROJECT</b><span>Every depth point is projected into the color image. The points inside a candidate mask are that candidate's 3D points.</span></li>
+        <li><b>MEASURE</b><span>Each candidate is measured exactly as on main: top-face mean for the center, PCA for yaw, top-face area.</span></li>
+        <li><b>CHOOSE</b><span>The candidate closest to one 75 × 25 mm block wins, if area, length and width are each within ±60%. Otherwise: no block for that prompt.</span></li>
+        <li><b>DEDUPE</b><span>Prompts inside a block already found are skipped; blocks centered within half a block width are merged, best fit kept.</span></li>
+      </ol>
+    </div>
+
+    <div class="sub cols cols-2 center">
+      <div class="prose">
+        <h3>Joining depth points to image pixels</h3>
+        <p>SAM 2 works on the color image; the pose comes from depth points. Each depth point is moved into the color camera's optical frame with the RealSense depth-to-color extrinsic, then projected with the color intrinsics from <code>camera_info</code> (lens distortion ignored, with a warning if the camera reports any).</p>
+        <p>One catch: our <code>tf</code> node re-parents the depth optical frame under <code>wrist_3_link</code>, which cuts it off from the driver's camera tree, so the direct lookup fails. The detector instead looks up the driver's <code>camera_depth_frame</code> and applies the fixed body-to-optical rotation, and warns if the offset comes out over 10 cm.</p>
+      </div>
+<pre class="code rv"><span class="c"># depth point (color optical frame) → pixel</span>
+u = f<sub>x</sub> · X / Z + c<sub>x</sub>
+v = f<sub>y</sub> · Y / Z + c<sub>y</sub>
+
+<span class="c"># image scaled by s for SAM 2: scale K too,</span>
+<span class="c"># keeping pixel centers aligned</span>
+f' = s · f
+c' = (c + ½) · s − ½
+
+<span class="c"># one SAM 2 candidate, measured like main</span>
+err = |A/A<sub>blk</sub> − 1| + |L/75 − 1| + |W/25 − 1|
+<span class="h">keep argmin err</span>  <span class="c"># each term ≤ 0.6</span></pre>
+    </div>
+
+    <div class="sub cols cols-3">
+      <div class="card rv"><span class="n">SPEED</span><h4>Built to run on a CPU</h4><p>The tiny model takes roughly 0.5–1 s a frame on a CPU and much less on a GPU. The detector spins a multi-threaded executor so TF keeps updating during inference, and the detection timeout went from 8 s to 15 s so a snapshot still gets its frames.</p></div>
+      <div class="card rv"><span class="n">SEARCH</span><h4>The search climbs higher</h4><p>When the needed color isn't in view, the add-on branch raises the camera in 5 cm steps, up to 20 cm above the observe pose and looking after each step, then sweeps 25 cm to each side from the top.</p></div>
+      <div class="card rv"><span class="n">DEBUG</span><h4>See the masks</h4><p><code>/block_sam_debug_image</code> draws each block's SAM 2 outline in its color with its prompt point. A hollow white dot is a colored blob where SAM 2 found nothing block-sized; a block with no dot needs a wider HSV range.</p></div>
+      <div class="card rv"><span class="n">INSTALL</span><h4>Fitting into ROS Humble</h4><p>Installed with <code>pip --user</code>, since <code>ros2 run</code> ignores virtual environments. NumPy is pinned below 1.25 because Humble's <code>cv_bridge</code> and SciPy were built against 1.21. SAM 2 comes from Meta's GitHub: the PyPI package named <code>sam2</code> is an unrelated fork.</p></div>
+      <div class="card rv"><span class="n">TESTS</span><h4>Tested without the model</h4><p>Nine tests use a fake predictor: projection, prompt placement, the center covering the whole block rather than its colored part, one SAM call for a split blob, size rejection, skipping SAM when nothing is colored, and the overlay. A tenth runs the real model and is skipped unless a checkpoint is given.</p></div>
+      <div class="card rv"><span class="n">SWITCH</span><h4>One launch argument</h4><p><code>ros2 launch planning skyscraper_bringup.launch.py segmenter:=hsv</code> runs the HSV detector from the demo without editing anything. The segmenter is fixed when <code>block_detector</code> starts.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ═════════════ 05 ORCHESTRATOR ═════════════ -->
+<section class="floor dark" id="orchestrator" data-floor="Orchestrator">
+  <span class="sheet-no">Sheet S5</span>
+  <div class="wrap">
+    <div class="floor-head">
+      <p class="eyebrow"><span class="fl">05</span> Orchestrator</p>
       <h2>One state machine reads everything and decides everything</h2>
       <p class="lede">Step through one block's cycle. Each state lists what it reads, what it commands, and what it does when something goes wrong.</p>
     </div>
@@ -362,12 +440,12 @@ c   = mean_i [ d_i − R(Δψ) · o_i ]</pre></div>
   </div>
 </section>
 
-<!-- ═════════════ 05 PLANNING + MOTION ═════════════ -->
+<!-- ═════════════ 06 PLANNING + MOTION ═════════════ -->
 <section class="floor" id="motion" data-floor="Planning + motion">
-  <span class="sheet-no">Sheet S5</span>
+  <span class="sheet-no">Sheet S6</span>
   <div class="wrap">
     <div class="floor-head">
-      <p class="eyebrow"><span class="fl">05</span> Planning + motion</p>
+      <p class="eyebrow"><span class="fl">06</span> Planning + motion</p>
       <h2>RRTConnect between places, straight lines into and out of them</h2>
     </div>
 
@@ -420,12 +498,12 @@ g ≥ (w_open − w)/2 + t_finger + 2
   </div>
 </section>
 
-<!-- ═════════════ 06 CALIBRATION + SAFETY ═════════════ -->
+<!-- ═════════════ 07 CALIBRATION + SAFETY ═════════════ -->
 <section class="floor alt" id="calibration" data-floor="Calibration + safety">
-  <span class="sheet-no">Sheet S6</span>
+  <span class="sheet-no">Sheet S7</span>
   <div class="wrap">
     <div class="floor-head">
-      <p class="eyebrow"><span class="fl">06</span> Calibration + safety</p>
+      <p class="eyebrow"><span class="fl">07</span> Calibration + safety</p>
       <h2>A fixed hand-eye transform, checked with a ruler, and limits in two places</h2>
     </div>
     <div class="cols cols-2">
@@ -484,12 +562,12 @@ g ≥ (w_open − w)/2 + t_finger + 2
   </div>
 </section>
 
-<!-- ═════════════ 07 TESTING ═════════════ -->
+<!-- ═════════════ 08 TESTING ═════════════ -->
 <section class="floor" id="testing" data-floor="Testing">
-  <span class="sheet-no">Sheet S7</span>
+  <span class="sheet-no">Sheet S8</span>
   <div class="wrap">
     <div class="floor-head">
-      <p class="eyebrow"><span class="fl">07</span> Testing</p>
+      <p class="eyebrow"><span class="fl">08</span> Testing</p>
       <h2>A ladder: each rung had to pass before the next</h2>
       <p class="lede">Each step, with its exact commands and what “pass” looks like, is written up in <a href="https://github.com/vihaanm23/106a_finalproj/blob/main/skyscraper/TESTING.md">TESTING.md</a>. It was written for an earlier version, a three-layer RGB tower, so some of its examples are out of date; the steps still apply.</p>
     </div>
@@ -504,13 +582,13 @@ g ≥ (w_open − w)/2 + t_finger + 2
   </div>
 </section>
 
-<!-- ═════════════ 08 REFERENCE ═════════════ -->
+<!-- ═════════════ 09 REFERENCE ═════════════ -->
 <section class="floor alt" id="reference" data-floor="Reference">
-  <span class="sheet-no">Sheet S8</span>
+  <span class="sheet-no">Sheet S9</span>
   <div class="wrap">
     <div class="floor-head">
-      <p class="eyebrow"><span class="fl">08</span> Reference</p>
-      <h2>Key numbers, how the design changed, and what we built</h2>
+      <p class="eyebrow"><span class="fl">09</span> Reference</p>
+      <h2>Key numbers, and where they come from</h2>
     </div>
 
     <div class="tbl-wrap">
@@ -533,59 +611,6 @@ g ≥ (w_open − w)/2 + t_finger + 2
       </table>
     </div>
     <p class="muted small" style="margin-top:10px">All in <code>skyscraper_common/config.py</code>.</p>
-
-    <div class="sub">
-      <h3 style="margin-bottom:20px">How the design changed along the way</h3>
-      <div class="timeline">
-        <div>
-          <h4>Dec 3</h4>
-          <ol>
-            <li>Wooden blocks found by depth alone; 3 × 3 tower; blue tape.</li>
-            <li>Colored blocks, HSV blobs, R G B layers, purple tape, push demolition.</li>
-            <li>Retries: grasp check, camera raise, RRT re-plans.</li>
-            <li>Real block size: 75 × 25 × 14 mm.</li>
-            <li>Fingers touched the table, so we measured the gripper length.</li>
-            <li>Depth-shape centers: tried, then reverted.</li>
-            <li class="key">Close-up look: added, cut for speed, then restored at 0.33 m.</li>
-            <li>Detection rewritten: per-point HSV, top-face mean.</li>
-            <li>2 × 2 tower; camera offset tunable live.</li>
-            <li class="key">Tower look before each place; one color per layer.</li>
-          </ol>
-        </div>
-        <div>
-          <h4>Dec 4</h4>
-          <ol>
-            <li class="key">4 red/green layers, then 8.</li>
-            <li>Faster moves: speed scales raised.</li>
-            <li>Picks shifted toward the camera: 1 cm, then 5 mm.</li>
-            <li>Grasp and place retries off.</li>
-            <li>Search sweep ±25 cm.</li>
-            <li>Looser detection tolerances.</li>
-          </ol>
-        </div>
-      </div>
-    </div>
-
-    <div class="sub cols cols-2">
-      <div>
-        <h3 style="margin-bottom:12px">Reused</h3>
-        <ul class="prose">
-          <li>UR driver, MoveIt 2, RealSense driver.</li>
-          <li>Lab 5: the camera mount transform, the per-point HSV idea, IK and planning service calls, <code>/toggle_gripper</code>.</li>
-          <li>Lab 8: the snapshot-and-median idea.</li>
-        </ul>
-      </div>
-      <div>
-        <h3 style="margin-bottom:12px">Built for this project</h3>
-        <ul class="prose">
-          <li>The orchestrator: 16-block build, search, recovery, demolition.</li>
-          <li>Tower geometry, finger and support checks.</li>
-          <li>The close-up look and tower re-location.</li>
-          <li>Straight-line IK with the joint-jump check; grasp-yaw choice.</li>
-          <li>Tower height-map verifier, metrics logging, <code>hsv_tuner</code>, <code>run.sh</code>.</li>
-        </ul>
-      </div>
-    </div>
   </div>
 </section>
 

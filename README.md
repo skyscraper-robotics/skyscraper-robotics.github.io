@@ -8,7 +8,7 @@ Plain static HTML/CSS/JS, no build step. Served by GitHub Pages from the repo ro
 | File | What it is |
 |---|---|
 | `index.html` | The report: demo, intro, design, implementation, results, conclusion, team |
-| `stack.html` | "The Stack" tab: nodes, topics, perception, state machine, motion, calibration, testing |
+| `stack.html` | "The Stack" tab: nodes, topics, perception, add-ons (SAM 2), state machine, motion, calibration, testing |
 | `assets/css/site.css` | All styles |
 | `assets/js/site.js` | Floor-indicator nav, state-machine tabs, video chapters, and the hero tower animation |
 | `assets/video/skyscraper-demo.mp4` | Demo run: H.264 720p, no audio, 24 MB (re-encoded from the 108 MB phone .MOV, which is over GitHub's 100 MB limit and is HEVC, which Chrome doesn't play) |

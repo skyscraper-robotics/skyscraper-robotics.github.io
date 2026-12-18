@@ -384,14 +384,6 @@ figcaption b { color: var(--ink-2); font-weight: 600; }
 .person .role { font-family: var(--f-mono); font-size: 12.5px; color: var(--orange-deep); letter-spacing: 0.04em; margin: 4px 0 10px; }
 .person p { font-size: 15px; color: var(--ink-2); line-height: 1.55; }
 
-/* Timeline (design history) */
-.timeline { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px; }
-.timeline h4 { font-family: var(--f-display); font-size: 24px; margin-bottom: 10px; }
-.timeline ol { margin: 0; padding: 0; list-style: none; counter-reset: t; border-left: 2px solid var(--ink); }
-.timeline li { counter-increment: t; position: relative; padding: 0 0 12px 22px; font-size: 15.5px; color: var(--ink-2); }
-.timeline li::before { content: ""; position: absolute; left: -6px; top: 8px; width: 10px; height: 10px; background: var(--paper); border: 2px solid var(--ink); }
-.timeline li.key::before { background: var(--pink); border-color: var(--pink); }
-.timeline li.key { color: var(--ink); font-weight: 500; }
 
 /* State machine stepper (stack page) */
 .sm { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; }
@@ -493,7 +485,6 @@ figcaption b { color: var(--ink-2); font-weight: 600; }
   .trade > div[data-k]::before { content: attr(data-k); display: block; font-family: var(--f-mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); margin-bottom: 4px; }
   .sm-panel { grid-template-columns: minmax(0, 1fr); }
   .sm-panel .side { border-left: none; padding-left: 0; border-top: 1px solid #34496d; padding-top: 18px; }
-  .timeline { grid-template-columns: minmax(0, 1fr); }
   .demo-grid { grid-template-columns: minmax(0, 1fr); }
   .demo-video { max-width: 380px; }
   .foot .wrap { grid-template-columns: minmax(0, 1fr); }
