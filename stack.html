@@ -1,0 +1,620 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The Stack · Skyscraper</title>
+  <meta name="description" content="Inside Skyscraper's software: ROS 2 nodes and topics, color + depth perception, the orchestrator state machine, motion planning, calibration, safety and testing.">
+  <meta name="theme-color" content="#16171c">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect y='12' width='16' height='4' fill='%23b8372f'/%3E%3Crect y='7' width='6' height='4' fill='%235cb37e'/%3E%3Crect x='10' y='7' width='6' height='4' fill='%235cb37e'/%3E%3Crect y='2' width='16' height='4' fill='%23b8372f'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+
+<header class="topbar">
+  <div class="wrap">
+    <a class="brand" href="index.html" aria-label="Skyscraper home">
+      <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      Skyscraper <small>· Team 36</small>
+    </a>
+    <nav class="tabs" aria-label="Pages">
+      <a href="index.html">Report</a>
+      <a href="stack.html" aria-current="page">The Stack</a>
+      <a class="ext" href="https://github.com/vihaanm23/106a_finalproj">Code</a>
+      <a class="ext" href="assets/skyscraper-slides.pdf">Slides</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+
+<section class="subhero">
+  <div class="wrap">
+    <div>
+      <p class="eyebrow">The Stack · ROS 2 Humble · MoveIt 2 · Python</p>
+      <h1>Every floor of the software</h1>
+      <p class="lede">Six ROS 2 nodes and two tools of our own, three packages, about 3,700 lines of Python. This page follows a point cloud from the camera to a joint trajectory, and explains each decision on the way.</p>
+    </div>
+    <ol class="toc" aria-label="On this page">
+      <li><a href="#overview"><span>01</span>Architecture</a></li>
+      <li><a href="#graph"><span>02</span>ROS graph</a></li>
+      <li><a href="#perception"><span>03</span>Perception</a></li>
+      <li><a href="#orchestrator"><span>04</span>Orchestrator</a></li>
+      <li><a href="#motion"><span>05</span>Planning + motion</a></li>
+      <li><a href="#calibration"><span>06</span>Calibration + safety</a></li>
+      <li><a href="#testing"><span>07</span>Testing</a></li>
+      <li><a href="#reference"><span>08</span>Reference</a></li>
+    </ol>
+  </div>
+</section>
+
+<!-- ═════════════ 01 ARCHITECTURE ═════════════ -->
+<section class="floor" id="overview" data-floor="Architecture">
+  <span class="sheet-no">Sheet S1</span>
+  <div class="wrap">
+    <div class="floor-head">
+      <p class="eyebrow"><span class="fl">01</span> Architecture</p>
+      <h2>Perception publishes, the orchestrator decides, motion executes</h2>
+      <p class="lede">Perception nodes never move anything, and the orchestrator never touches a raw cloud. The orchestrator's callbacks only store stamped messages; a single state-machine thread reads them and makes every decision.</p>
+    </div>
+    <div class="cols cols-2">
+      <div>
+        <p class="sub-label">Repository layout</p>
+<pre class="tree"><span class="d">skyscraper/</span>
+├─ run.sh                <span class="c"># pull, build, launch, start</span>
+├─ TESTING.md            <span class="c"># bring-up runbook, step by step</span>
+└─ <span class="d">src/</span>
+   ├─ <span class="d">skyscraper_common/</span>
+   │  ├─ config.py        <span class="c"># every tunable value</span>
+   │  ├─ geometry.py      <span class="c"># quaternions, yaw math</span>
+   │  ├─ metrics.py       <span class="c"># metrics.csv, summary.json</span>
+   │  └─ ros_params.py    <span class="c"># config → live ROS params</span>
+   ├─ <span class="d">perception/</span>
+   │  ├─ block_detector.py
+   │  ├─ block_geometry.py  <span class="c"># pure numpy, unit-tested</span>
+   │  ├─ cloud_utils.py
+   │  ├─ tape_detector.py
+   │  ├─ tower_state.py
+   │  └─ hsv_tuner.py
+   └─ <span class="d">planning/</span>
+      ├─ orchestrator.py    <span class="c"># the state machine</span>
+      ├─ tower_planner.py   <span class="c"># pure Python, unit-tested</span>
+      ├─ ik.py · motion.py
+      ├─ verify_calibration.py
+      ├─ static_tf_transform.py
+      ├─ planning_scene_obstacles.py
+      ├─ launch/skyscraper_bringup.launch.py
+      └─ config/obstacles.yaml</pre>
+      </div>
+      <div>
+        <p class="sub-label">Design rules we held to</p>
+        <div class="cols" style="gap:16px">
+          <div class="card rv"><h4>One place for every number</h4><p>All sizes, speeds, thresholds and tolerances live in <code>config.py</code>. Every uppercase name is also a lowercase ROS parameter, re-read at the start of each run, so we could tune live with <code>ros2 param set</code> and no rebuild.</p></div>
+          <div class="card rv"><h4>Pure Python where possible</h4><p>Block geometry, frame clustering, slot layout and the finger and support checks have no ROS imports, so they are unit-tested on a laptop with synthetic clouds.</p></div>
+          <div class="card rv"><h4>Callbacks store, one thread decides</h4><p>Topic buffers keep the last 60 stamped messages. The state machine asks for “messages stamped after the arm stopped”, never “the latest message”.</p></div>
+          <div class="card rv"><h4>Dry run by default</h4><p>With <code>dry_run:=true</code>, perception and MoveIt planning are real but no trajectory is sent. Unreachable targets show up before the robot moves.</p></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ═════════════ 02 ROS GRAPH ═════════════ -->
+<section class="floor alt" id="graph" data-floor="ROS graph">
+  <span class="sheet-no">Sheet S2</span>
+  <div class="wrap">
+    <div class="floor-head">
+      <p class="eyebrow"><span class="fl">02</span> ROS graph</p>
+      <h2>Every arrow is a real subscription, publication or client in the code</h2>
+    </div>
+    <figure class="rv">
+      <img src="assets/img/ros-graph.jpg" alt="ROS graph: realsense2_camera publishes the point cloud to block_detector, tape_detector and tower_state; their topics feed the orchestrator, which calls MoveIt's compute_ik, plan_kinematic_path and compute_fk, the gripper's toggle_gripper, and sends FollowJointTrajectory goals to the UR driver. The orchestrator publishes a latched tower_center that wakes tower_state.">
+      <figcaption><b>Outlined ovals are our nodes;</b> filled ovals are the driver, MoveIt and lab nodes. The blue loop is the one feedback path in the other direction: the orchestrator publishes a latched tower center that tells <code>tower_state</code> where to look. Topics only RViz reads (<code>/block_markers</code>, <code>/tape_points</code>) are left out.</figcaption>
+    </figure>
+
+    <div class="sub">
+      <div>
+        <h3 style="margin-bottom:14px">Topics</h3>
+        <div class="tbl-wrap">
+          <table>
+            <thead><tr><th>Topic</th><th>Type</th><th>Publisher → subscribers</th></tr></thead>
+            <tbody>
+              <tr><td><code>/camera/camera/depth/color/points</code></td><td>PointCloud2</td><td>realsense2_camera → block_detector, tape_detector, tower_state</td></tr>
+              <tr><td><code>/block_poses/{red,green,blue}</code></td><td>PoseArray</td><td>block_detector → orchestrator</td></tr>
+              <tr><td><code>/table_z</code></td><td>PointStamped</td><td>block_detector → orchestrator, verify_calibration</td></tr>
+              <tr><td><code>/block_debug_image</code></td><td>Image</td><td>block_detector → orchestrator (saved each run)</td></tr>
+              <tr><td><code>/tape_pose</code></td><td>PointStamped</td><td>tape_detector → orchestrator, verify_calibration</td></tr>
+              <tr><td><code>/tower_state</code></td><td>Float32MultiArray</td><td>tower_state → orchestrator: [height, x, y, yaw, layers, top area]</td></tr>
+              <tr><td><code>/tower_debug_image</code></td><td>Image</td><td>tower_state → orchestrator (saved each run)</td></tr>
+              <tr><td><code>/skyscraper/tower_center</code></td><td>PointStamped, latched</td><td>orchestrator → tower_state</td></tr>
+              <tr><td><code>/skyscraper/state</code></td><td>String, latched</td><td>orchestrator → operator</td></tr>
+              <tr><td><code>/joint_states</code></td><td>JointState</td><td>ur_robot_driver → orchestrator, move_group</td></tr>
+              <tr><td><code>/planning_scene</code></td><td>PlanningScene</td><td>planning_scene_obstacles → move_group</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+    <div class="sub cols cols-2">
+      <div>
+        <h3 style="margin-bottom:14px">Services and actions</h3>
+        <div class="tbl-wrap">
+          <table>
+            <thead><tr><th>Name</th><th>Type</th><th>Server</th></tr></thead>
+            <tbody>
+              <tr><td><code>/skyscraper/start</code><br><code>/skyscraper/demolish</code><br><code>/skyscraper/abort</code></td><td>Trigger</td><td>orchestrator</td></tr>
+              <tr><td><code>/compute_ik</code></td><td>GetPositionIK</td><td>move_group</td></tr>
+              <tr><td><code>/plan_kinematic_path</code></td><td>GetMotionPlan</td><td>move_group (RRTConnect)</td></tr>
+              <tr><td><code>/compute_fk</code></td><td>GetPositionFK</td><td>move_group</td></tr>
+              <tr><td><code>/toggle_gripper</code></td><td>Trigger</td><td>gripper node (lab)</td></tr>
+              <tr><td>FollowJointTrajectory</td><td>action</td><td>scaled_joint_trajectory_controller</td></tr>
+              <tr><td><code>/controller_manager/switch_controller</code></td><td>SwitchController</td><td>UR driver; leaves free-drive at startup</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div>
+        <h3 style="margin-bottom:14px">Running it</h3>
+<pre class="code"><span class="c"># everything: pull, build, comms, launch, start</span>
+./run.sh            <span class="c"># or: ./run.sh dry · build · demolish</span>
+
+<span class="c"># by hand</span>
+ros2 launch planning skyscraper_bringup.launch.py \
+    mode:=both dry_run:=false
+ros2 service call /skyscraper/start    std_srvs/srv/Trigger
+ros2 service call /skyscraper/demolish std_srvs/srv/Trigger
+ros2 service call /skyscraper/abort    std_srvs/srv/Trigger
+ros2 topic echo /skyscraper/state
+
+<span class="c"># tune live, no rebuild</span>
+ros2 param set /orchestrator place_speed_scale 0.05
+ros2 run perception hsv_tuner --ros-args -p color:=green</pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ═════════════ 03 PERCEPTION ═════════════ -->
+<section class="floor" id="perception" data-floor="Perception">
+  <span class="sheet-no">Sheet S3</span>
+  <div class="wrap">
+    <div class="floor-head">
+      <p class="eyebrow"><span class="fl">03</span> Perception</p>
+      <h2>Finding a block: color picks the points, depth gives the pose</h2>
+      <p class="lede"><code>block_detector</code> runs on every cloud (throttled to about 10 Hz) and publishes one PoseArray per color. No learned models and no tags.</p>
+    </div>
+
+    <div class="steps5">
+      <div class="step rv">
+        <svg viewBox="0 0 160 120" aria-hidden="true">
+          <g fill="#b9b2a5"><circle cx="14" cy="14" r="2"/><circle cx="30" cy="22" r="2"/><circle cx="20" cy="40" r="2"/><circle cx="46" cy="12" r="2"/><circle cx="62" cy="30" r="2"/><circle cx="12" cy="70" r="2"/><circle cx="28" cy="96" r="2"/><circle cx="50" cy="106" r="2"/><circle cx="70" cy="90" r="2"/><circle cx="96" cy="14" r="2"/><circle cx="118" cy="24" r="2"/><circle cx="140" cy="12" r="2"/><circle cx="150" cy="40" r="2"/><circle cx="130" cy="98" r="2"/><circle cx="148" cy="80" r="2"/><circle cx="104" cy="104" r="2"/><circle cx="84" cy="46" r="2"/><circle cx="36" cy="62" r="2"/><circle cx="112" cy="50" r="2"/><circle cx="8" cy="108" r="2"/></g>
+          <g fill="#c2493d"><circle cx="40" cy="54" r="2.6"/><circle cx="46" cy="58" r="2.6"/><circle cx="52" cy="54" r="2.6"/><circle cx="58" cy="58" r="2.6"/><circle cx="64" cy="55" r="2.6"/><circle cx="44" cy="63" r="2.6"/><circle cx="50" cy="62" r="2.6"/><circle cx="56" cy="64" r="2.6"/><circle cx="62" cy="62" r="2.6"/><circle cx="68" cy="60" r="2.6"/></g>
+          <g fill="#4f9a68"><circle cx="96" cy="66" r="2.6"/><circle cx="102" cy="70" r="2.6"/><circle cx="108" cy="66" r="2.6"/><circle cx="114" cy="70" r="2.6"/><circle cx="120" cy="67" r="2.6"/><circle cx="100" cy="75" r="2.6"/><circle cx="106" cy="74" r="2.6"/><circle cx="112" cy="76" r="2.6"/><circle cx="118" cy="74" r="2.6"/><circle cx="124" cy="72" r="2.6"/></g>
+        </svg>
+        <div class="body"><b><i>1</i>Get 3D points</b><span>The colored cloud, moved into <code>base_link</code> at the cloud's own timestamp.</span></div>
+      </div>
+      <div class="step rv">
+        <svg viewBox="0 0 160 120" aria-hidden="true">
+          <g fill="#ddd7cc"><circle cx="14" cy="14" r="2"/><circle cx="30" cy="22" r="2"/><circle cx="20" cy="40" r="2"/><circle cx="46" cy="12" r="2"/><circle cx="62" cy="30" r="2"/><circle cx="12" cy="70" r="2"/><circle cx="28" cy="96" r="2"/><circle cx="50" cy="106" r="2"/><circle cx="70" cy="90" r="2"/><circle cx="96" cy="14" r="2"/><circle cx="118" cy="24" r="2"/><circle cx="140" cy="12" r="2"/><circle cx="150" cy="40" r="2"/><circle cx="130" cy="98" r="2"/><circle cx="148" cy="80" r="2"/><circle cx="104" cy="104" r="2"/><circle cx="84" cy="46" r="2"/><circle cx="36" cy="62" r="2"/><circle cx="112" cy="50" r="2"/><circle cx="8" cy="108" r="2"/></g>
+          <g fill="#c2493d"><circle cx="40" cy="54" r="2.6"/><circle cx="46" cy="58" r="2.6"/><circle cx="52" cy="54" r="2.6"/><circle cx="58" cy="58" r="2.6"/><circle cx="64" cy="55" r="2.6"/><circle cx="44" cy="63" r="2.6"/><circle cx="50" cy="62" r="2.6"/><circle cx="56" cy="64" r="2.6"/><circle cx="62" cy="62" r="2.6"/><circle cx="68" cy="60" r="2.6"/></g>
+          <g fill="#4f9a68"><circle cx="96" cy="66" r="2.6"/><circle cx="102" cy="70" r="2.6"/><circle cx="108" cy="66" r="2.6"/><circle cx="114" cy="70" r="2.6"/><circle cx="120" cy="67" r="2.6"/><circle cx="100" cy="75" r="2.6"/><circle cx="106" cy="74" r="2.6"/><circle cx="112" cy="76" r="2.6"/><circle cx="118" cy="74" r="2.6"/><circle cx="124" cy="72" r="2.6"/></g>
+        </svg>
+        <div class="body"><b><i>2</i>Keep block colors</b><span>A per-point HSV test, and only points above the table.</span></div>
+      </div>
+      <div class="step rv">
+        <svg viewBox="0 0 160 120" aria-hidden="true">
+          <defs>
+            <pattern id="gr" width="6" height="6" patternUnits="userSpaceOnUse"><rect width="6" height="6" fill="#c2493d"/><path d="M6 0V6H0" fill="none" stroke="#e7a59c" stroke-width="0.8"/></pattern>
+            <pattern id="gg" width="6" height="6" patternUnits="userSpaceOnUse"><rect width="6" height="6" fill="#4f9a68"/><path d="M6 0V6H0" fill="none" stroke="#a6d6b5" stroke-width="0.8"/></pattern>
+          </defs>
+          <rect x="30" y="38" width="44" height="26" fill="url(#gr)"/><rect x="26" y="34" width="52" height="34" fill="none" stroke="#14223a" stroke-dasharray="3 2"/>
+          <rect x="90" y="58" width="44" height="26" fill="url(#gg)"/><rect x="86" y="54" width="52" height="34" fill="none" stroke="#14223a" stroke-dasharray="3 2"/>
+        </svg>
+        <div class="body"><b><i>3</i>Group into blocks</b><span>Drawn from above at 1 mm per pixel, small holes closed, connected regions.</span></div>
+      </div>
+      <div class="step rv">
+        <svg viewBox="0 0 160 120" aria-hidden="true">
+          <g transform="rotate(-24 80 62)"><rect x="34" y="48" width="92" height="28" rx="2" fill="#c2493d"/><g fill="#f3d9d4"><circle cx="48" cy="58" r="1.4"/><circle cx="66" cy="66" r="1.4"/><circle cx="92" cy="56" r="1.4"/><circle cx="108" cy="68" r="1.4"/><circle cx="116" cy="56" r="1.4"/><circle cx="76" cy="60" r="1.4"/></g></g>
+          <line x1="24" y1="96" x2="138" y2="30" stroke="#14223a" stroke-width="1.6"/><path d="M140 29 l-9 1 l4 7 z" fill="#14223a"/>
+          <circle cx="80" cy="62" r="4.5" fill="#14223a" stroke="#fff" stroke-width="1.6"/>
+          <text x="140" y="22" font-family="IBM Plex Mono, monospace" font-size="11" fill="#14223a">ψ</text>
+          <text x="10" y="16" font-family="IBM Plex Sans, sans-serif" font-size="10" fill="#14223a">center</text>
+          <line x1="30" y1="19" x2="76" y2="58" stroke="#14223a" stroke-width="0.8"/>
+        </svg>
+        <div class="body"><b><i>4</i>Pose from the top face</b><span>Center = mean of top-face points; angle = the long axis.</span></div>
+      </div>
+      <div class="step rv">
+        <svg viewBox="0 0 160 120" aria-hidden="true">
+          <g fill="#dc9a90"><circle cx="66" cy="50" r="3.2"/><circle cx="74" cy="56" r="3.2"/><circle cx="62" cy="60" r="3.2"/><circle cx="80" cy="62" r="3.2"/><circle cx="70" cy="66" r="3.2"/><circle cx="86" cy="58" r="3.2"/><circle cx="76" cy="48" r="3.2"/></g>
+          <circle cx="73" cy="58" r="5" fill="#14223a" stroke="#fff" stroke-width="1.6"/>
+          <path d="M118 30 l10 10 M128 30 l-10 10" stroke="#14223a" stroke-width="2"/>
+          <text x="104" y="54" font-family="IBM Plex Sans, sans-serif" font-size="10" fill="#4b5466">bad frame</text>
+          <text x="56" y="92" font-family="IBM Plex Sans, sans-serif" font-size="11" font-weight="600" fill="#14223a">median</text>
+        </svg>
+        <div class="body"><b><i>5</i>Check and average</b><span>Drop wrong-sized blobs, then cluster and take the median over 10 frames.</span></div>
+      </div>
+    </div>
+
+    <div class="sub cols cols-2">
+      <div class="prose">
+        <h3>Pose from the top face only</h3>
+        <p>At an angle the camera also sees a block's side. Those points sit lower and closer to the camera, so including them drags the mean toward the camera. The top face is level, so we keep only points within 8 mm of the block's top and take their mean as the center.</p>
+        <p>Yaw comes from PCA on the same points: the eigenvector with the largest eigenvalue is the long axis. A block turned 180° looks identical, so yaw lives in [−90°, 90°). Length and width come from the 1st–99th percentile spread along and across that axis, divided by 0.98, and feed the ±60% size check that throws out merged or partial blobs.</p>
+        <p>Red's hue wraps around 0 in OpenCV's 0–179 range, so every color is a list of HSV ranges; red was tuned to H 170–179. <code>hsv_tuner</code> shows live sliders and prints the parameter line when you press <kbd>p</kbd>.</p>
+      </div>
+      <div>
+<pre class="code"><span class="c"># one block's points, base frame</span>
+z_top = 95th percentile of z
+F = { p : z_p ≥ z_top − 8 mm }
+<span class="h">(x, y) = mean(F_xy)</span>
+v₁ = top eigenvector of cov(F_xy)
+<span class="h">ψ = atan2(v₁y, v₁x)  mod 180°</span>
+
+<span class="c"># yaws can't be averaged directly: double, average, halve</span>
+<span class="p">ψ_mean = ½ · atan2(Σ sin 2ψ_i, Σ cos 2ψ_i)</span>
+<span class="c"># frames read 89° and −89°:</span>
+<span class="c">#   naive mean → 0°   (perpendicular!)</span>
+<span class="c">#   axial mean → 90°  (correct)</span></pre>
+      </div>
+    </div>
+
+    <div class="sub">
+      <h3 style="margin-bottom:18px">What stops one bad frame from moving the arm</h3>
+      <div class="cols cols-2">
+        <ol class="prose" style="margin:0">
+          <li>After the arm stops, wait 1 s and trust only frames stamped after that.</li>
+          <li>Collect 10 frames of detections.</li>
+          <li>Cluster detections within 3 cm of each other across frames.</li>
+          <li>Keep a cluster only if it appears in at least 30% of frames.</li>
+          <li>Pose = median x, y, z and the axial mean of yaw.</li>
+        </ol>
+        <div class="cols" style="gap:12px">
+          <div class="card"><h4>Close-up guard</h4><p>A close-up result more than 6 cm from the far look is a different block: ignored, and the far-look pose is used.</p></div>
+          <div class="card"><h4>Tower-look guard</h4><p>A tower correction that moves it over 3 cm is a misdetection, so the previous estimate is kept. A yaw correction over 15° is dropped, but the shift is still used.</p></div>
+          <div class="card"><h4>Exclusion zone</h4><p>Blocks within 12 cm of the tower are never picked.</p></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="sub cols cols-3">
+      <div class="rule-top rv"><span class="k">tape_detector</span><h4>The tower base</h4><p class="muted small" style="margin-top:6px">Purple points within 8 mm of the table, at least 30 of them; their median is the tower center, and the orchestrator takes the median of 5 such messages. Purple's hue range (109–152) overlaps the unused blue range, so height keeps them apart: tape points must be within 8 mm of the table, and block points must be more than half a block (7 mm) above it. If the tape is hidden at the start of a build, the run fails; a demolish-only run falls back to the tower center saved by the last build.</p></div>
+      <div class="rule-top rv"><span class="k">tower_state</span><h4>Height map at the tower</h4><p class="muted small" style="margin-top:6px">Inside a box around the latched tower center: local table height = median of a ring 17–30 cm out; tower height = 98th-percentile z minus that. The top layer's bounding rectangle gives center and yaw (mod 90°); its area gives the block count.</p></div>
+      <div class="rule-top rv"><span class="k">Why the edge of the frame is worse</span><h4>Depth error becomes xy error</h4><p class="muted small" style="margin-top:6px">δZ = Z² · δd / (f<sub>x</sub> · B) grows with distance, and off-center it turns into δX = tan θ · δZ. That is why the robot looks again from 0.33 m before every pick. <a href="index.html#results">Full explanation →</a></p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ═════════════ 04 ORCHESTRATOR ═════════════ -->
+<section class="floor dark" id="orchestrator" data-floor="Orchestrator">
+  <span class="sheet-no">Sheet S4</span>
+  <div class="wrap">
+    <div class="floor-head">
+      <p class="eyebrow"><span class="fl">04</span> Orchestrator</p>
+      <h2>One state machine reads everything and decides everything</h2>
+      <p class="lede">Step through one block's cycle. Each state lists what it reads, what it commands, and what it does when something goes wrong.</p>
+    </div>
+
+    <div class="sm" data-stepper>
+      <div class="sm-chips" role="tablist" aria-label="Orchestrator states">
+        <button role="tab" id="t-obs" aria-controls="p-obs" type="button">OBSERVE</button><span class="arrow" aria-hidden="true">→</span>
+        <button role="tab" id="t-det" aria-controls="p-det" type="button">DETECT</button><span class="arrow" aria-hidden="true">→</span>
+        <button role="tab" id="t-cls" aria-controls="p-cls" type="button">CLOSE-UP</button><span class="arrow" aria-hidden="true">→</span>
+        <button role="tab" id="t-pck" aria-controls="p-pck" type="button">PICK</button><span class="arrow" aria-hidden="true">→</span>
+        <button role="tab" id="t-rel" aria-controls="p-rel" type="button">RELOCATE</button><span class="arrow" aria-hidden="true">→</span>
+        <button role="tab" id="t-plc" aria-controls="p-plc" type="button">PLACE</button><span class="arrow" aria-hidden="true">→</span>
+        <button role="tab" id="t-ver" aria-controls="p-ver" type="button">VERIFY</button>
+        <span class="loopmark" aria-hidden="true">↻ ×16</span><span class="arrow" aria-hidden="true">→</span>
+        <button role="tab" id="t-dem" aria-controls="p-dem" type="button">DEMOLISH</button>
+      </div>
+
+      <div class="sm-panel" role="tabpanel" id="p-obs" aria-labelledby="t-obs">
+        <div><h3>OBSERVE · the far look</h3><p>The arm returns to the observe pose: the joint state at the first start (free-driven there, as in lab 5), or fixed <code>OBSERVE_JOINTS</code>. The camera looks straight down at the table, the blocks and the tape.</p>
+          <ul><li>Wait 1 s after the arm stops; only messages stamped after that count.</li><li>At the start of a build, the tower center comes from the median of 5 tape messages and is published latched on <code>/skyscraper/tower_center</code>, which wakes <code>tower_state</code>.</li></ul></div>
+        <div class="side"><p class="sub-label">Reads</p><p><code>/block_poses/*</code>, <code>/table_z</code>, <code>/tape_pose</code></p><p class="sub-label">Every look from here</p><p>Same pose, same geometry, so leftover calibration error repeats and can be corrected once.</p></div>
+      </div>
+      <div class="sm-panel" role="tabpanel" id="p-det" aria-labelledby="t-det">
+        <div><h3>DETECT · choose the next block</h3><p>The next slot's color comes from the layer plan: red, green, red, green… The robot takes the block of that color closest to its own base, skipping anything within 12 cm of the tower.</p>
+          <ul><li>Snapshot: 10 frames (at least 5 fresh ones), clustered within 3 cm, kept if seen in ≥ 30% of frames, median pose.</li><li>Needed color not in view: look again, up to 5 times; then raise the camera 5 cm and look; then slide 25 cm to each side and look.</li></ul></div>
+        <div class="side"><p class="sub-label">If it fails</p><p>Still nothing: stop cleanly in <code>STOPPED</code>, arm at observe, gripper open, and log the reason.</p><p class="sub-label">Lives in</p><p><code>tower_planner.py</code> (block choice), <code>orchestrator.py</code> (snapshot)</p></div>
+      </div>
+      <div class="sm-panel" role="tabpanel" id="p-cls" aria-labelledby="t-cls">
+        <div><h3>CLOSE-UP · re-measure from above</h3><p>The arm puts the <em>camera</em>, not the wrist, straight over the chosen block, 0.33 m above the table (or at travel height, if that is higher), already turned to the grasp yaw so the pick needs almost no wrist turn. Then it measures x, y and yaw again.</p>
+<pre class="code" style="margin-top:14px">w_xy = b_xy − R(ψ_tool) · t_cam
+t_cam = (−0.025, 0.13, 0) m</pre></div>
+        <div class="side"><p class="sub-label">Why 0.33 m</p><p>The depth camera can't see much closer than about 0.2 m, and at 0.30 m the block could slip out of frame.</p><p class="sub-label">If it fails</p><p>A result more than 6 cm from the far look is a different block: use the far-look pose.</p></div>
+      </div>
+      <div class="sm-panel" role="tabpanel" id="p-pck" aria-labelledby="t-pck">
+        <div><h3>PICK · straight down, straight up</h3><p>Tool yaw = block yaw + 90°, so the fingers close across the 25 mm side. Of the two tool yaws 180° apart, take the one that turns wrist_3 least.</p>
+          <ul><li>Straight-line descent until the fingertips are at half the block's height, never below table + 3 mm.</li><li>Every pick is shifted 5 mm toward the camera, which removes the constant leftover calibration error.</li><li>Close the gripper, wait 1 s, straight up to travel height.</li></ul></div>
+        <div class="side"><p class="sub-label">Commands</p><p><code>/compute_ik</code>, FollowJointTrajectory, <code>/toggle_gripper</code></p><p class="sub-label">If it fails</p><p>IK or a straight line fails: put the held block back where it came from, lift, return to observe.</p></div>
+      </div>
+      <div class="sm-panel" role="tabpanel" id="p-rel" aria-labelledby="t-rel">
+        <div><h3>RELOCATE · where is the tower really?</h3><p>With the block in hand, the camera goes straight over the tower. It finds the blocks already placed (the layer below, plus any on the current layer) by color and top height, matches each to its planned slot within 3 cm, and solves for the tower's real center and yaw.</p>
+<pre class="code" style="margin-top:14px">e_i = ψ_i,detected − ψ_i,planned  (mod 180°)
+Δψ  = ½ · atan2(Σ sin 2e_i, Σ cos 2e_i)
+c   = mean_i [ d_i − R(Δψ) · o_i ]</pre></div>
+        <div class="side"><p class="sub-label">Why it matters</p><p>Every place is relative to the tower that exists, so a 2 mm error in layer 3 doesn't become a 10 mm error by layer 8.</p><p class="sub-label">If it fails</p><p>No matches, or a shift over 3 cm: keep the previous estimate. Yaw over 15°: keep the old yaw, use the shift. A good fix is re-published as the new tower center.</p></div>
+      </div>
+      <div class="sm-panel" role="tabpanel" id="p-plc" aria-labelledby="t-plc">
+        <div><h3>PLACE · straight down where it matters</h3><p>RRTConnect carries the block above the slot at travel height. Then straight lines down: to 5 cm above the final height, then the last 5 cm. The block is released 4 mm above the surface, and the arm goes straight up.</p>
+          <ul><li>Travel height = table + (8 layers + 1) × 14 mm + 50 mm = table + 176 mm.</li><li>The slot comes from <code>tower_planner</code>: layer, position and yaw in the tower frame.</li></ul></div>
+        <div class="side"><p class="sub-label">Commands</p><p><code>/plan_kinematic_path</code>, <code>/compute_ik</code>, FollowJointTrajectory</p><p class="sub-label">If it fails</p><p>RRT is random, so a failed plan is retried up to 3×. A failed pick or place puts the block back, returns to observe, and ends the run in <code>FAILED</code> rather than stack on an incomplete layer.</p></div>
+      </div>
+      <div class="sm-panel" role="tabpanel" id="p-ver" aria-labelledby="t-ver">
+        <div><h3>VERIFY · log what the camera sees</h3><p>From the observe pose, <code>tower_state</code> reads the height map at the tower. The orchestrator compares height, top-layer center and yaw with the plan and writes one row per block to <code>metrics.csv</code>.</p>
+          <ul><li><b>ok</b>: height ±6 mm, xy ≤ 10 mm, yaw ≤ 8°</li><li><b>misaligned</b>: present, but out of tolerance</li><li><b>missing</b>: too low, or too few blocks on top</li></ul></div>
+        <div class="side"><p class="sub-label">What it does with it</p><p>Logs it, but doesn't act on it: it gave false “missing” readings on the tall, thin tower. The RELOCATE look before the next place is what corrects errors.</p></div>
+      </div>
+      <div class="sm-panel" role="tabpanel" id="p-dem" aria-labelledby="t-dem">
+        <div><h3>DEMOLISH · a low, slow push</h3><ol style="padding-left:1.2em;margin:0;color:var(--navy-ink-2)"><li>Close the gripper; go above a point 16 cm before the tower center.</li><li>Descend to the middle of layer 2 (21 mm above the table).</li><li>Sweep 30 cm in a straight line at 10% speed, then lift.</li><li>Look again: success = every block found, all within 30 cm of the tower spot.</li></ol></div>
+        <div class="side"><p class="sub-label">Why low and slow</p><p>Hitting a low layer topples the tower in place instead of throwing the top blocks; slow means blocks slide instead of flying off the table.</p><p class="sub-label">Also built</p><p>An unstack mode that picks blocks top-down into a 3 × 4 grid with 20 cm spacing. It was the first default.</p></div>
+      </div>
+    </div>
+
+    <div class="sub cols cols-3">
+      <div class="rule-top"><span class="k" style="color:var(--navy-ink-2)">Operator controls</span><p class="muted small"><code>/skyscraper/start</code> builds (and demolishes in <code>mode:=both</code>); <code>/skyscraper/demolish</code> only knocks down; <code>/skyscraper/abort</code> stops before the next motion. The e-stop stops now.</p></div>
+      <div class="rule-top"><span class="k" style="color:var(--navy-ink-2)">Restartable</span><p class="muted small">After an abort, the arm returns to observe first, so a run can always be started again. Parameters are re-read at the start of every run.</p></div>
+      <div class="rule-top"><span class="k" style="color:var(--navy-ink-2)">Final states</span><p class="muted small"><code>BUILD_DONE</code>, <code>DONE</code>, <code>STOPPED</code> (with a reason, e.g. a color ran out), <code>FAILED</code> (a motion or perception step failed; the arm recovers to observe) or <code>ABORTED</code>, published latched on <code>/skyscraper/state</code>.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ═════════════ 05 PLANNING + MOTION ═════════════ -->
+<section class="floor" id="motion" data-floor="Planning + motion">
+  <span class="sheet-no">Sheet S5</span>
+  <div class="wrap">
+    <div class="floor-head">
+      <p class="eyebrow"><span class="fl">05</span> Planning + motion</p>
+      <h2>RRTConnect between places, straight lines into and out of them</h2>
+    </div>
+
+    <div class="cols cols-2">
+      <div class="card">
+        <span class="n">MOVEIT · JOINT SPACE</span>
+        <h3>RRTConnect</h3>
+        <ul class="prose" style="margin-top:10px">
+          <li>Long moves between far-apart poses, around obstacles: any collision-free path will do.</li>
+          <li>Only at or above travel height, so a sweep can't hit the tower.</li>
+          <li>Random, so a failed plan is retried up to 3×.</li>
+        </ul>
+      </div>
+      <div class="card hot">
+        <span class="n">OUR IK WAYPOINTS</span>
+        <h3>Straight lines</h3>
+        <ul class="prose" style="margin-top:10px">
+          <li>Near blocks the <em>path</em> matters: straight down, straight up, no sideways swipe. Also the search sweep and the push.</li>
+          <li>IK every 1 cm, each seeded with the previous solution, so the arm stays on one IK branch.</li>
+          <li>Any joint step over 0.35 rad means a wrist flip: rejected before moving. Velocities by central differences, zero at the last waypoint.</li>
+        </ul>
+      </div>
+    </div>
+<pre class="code sub" style="margin-top:28px">travel height = table + (8 layers + 1) × 14 mm + 50 mm = <span class="h">table + 176 mm</span>   <span class="c"># clears 8 layers plus a held block</span>
+place         = line to 5 cm above, line to target, release <span class="h">4 mm</span> above the surface
+line speed    = 1 cm IK steps, ≥ 50 ms each  →  <span class="h">≤ 0.2 m/s</span></pre>
+
+    <div class="sub cols cols-5-7 center">
+      <div class="prose">
+        <h3>Why two blocks per layer, not three</h3>
+        <p>Two constraints act on the gap <i>g</i> between blocks in a layer. A finger has to go between neighbors and then open. And each outer block's center has to sit on the layer below, which is perpendicular and spans ±L/2.</p>
+        <p>With our 25 mm blocks, 32.5 mm opening and 8 mm fingers, three-wide needs <i>g</i> ≥ 13.75 mm for the finger but <i>g</i> ≤ 12.5 mm for support. No gap works. Two-wide with <i>g</i> = 25 mm passes both with room to spare; the orchestrator prints both checks at startup.</p>
+      </div>
+<pre class="code"><span class="c"># finger must fit and open</span>
+g ≥ (w_open − w)/2 + t_finger + 2
+<span class="h">g ≥ (32.5 − 25)/2 + 8 + 2 = 13.75 mm</span>
+
+<span class="c"># outer block must be supported</span>
+3-wide: w + g ≤ L/2  →  <span class="p">g ≤ 12.5 mm</span>
+<span class="g">2-wide: (w + g)/2 = 25 ≤ 37.5 mm</span>
+
+<span class="c"># 13.75 &gt; 12.5: no gap works for three</span></pre>
+    </div>
+
+    <div class="sub cols cols-3">
+      <div class="rule-top rv"><span class="k">tower_planner.py</span><h4>Slots and build order</h4><p class="muted small" style="margin-top:6px">Pure Python. The tower frame sits on the table at the tower center. Even layers run along tower x with blocks side by side along y; odd layers are turned 90°. Each layer has one color, and its slots are filled in a fixed order.</p></div>
+      <div class="rule-top rv"><span class="k">Grasp choice</span><h4>The shorter of two grasps</h4><p class="muted small" style="margin-top:6px">The tool points down, rotated about z by block yaw + 90°. Both that yaw and yaw + 180° grip the block; the one with the smaller wrist_3 rotation (within its joint limit) wins.</p></div>
+      <div class="rule-top rv"><span class="k">motion.py · ik.py</span><h4>Execution</h4><p class="muted small" style="margin-top:6px">Trajectories go to the scaled joint trajectory controller as FollowJointTrajectory goals. Straight lines are IK’d every 1 cm with at least 50 ms per step, so every line near a block or the tower runs at 0.2 m/s or less; the push runs at 0.12 m/s. Big moves are timed by MoveIt. A timeout aborts a stuck goal.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ═════════════ 06 CALIBRATION + SAFETY ═════════════ -->
+<section class="floor alt" id="calibration" data-floor="Calibration + safety">
+  <span class="sheet-no">Sheet S6</span>
+  <div class="wrap">
+    <div class="floor-head">
+      <p class="eyebrow"><span class="fl">06</span> Calibration + safety</p>
+      <h2>A fixed hand-eye transform, checked with a ruler, and limits in two places</h2>
+    </div>
+    <div class="cols cols-2">
+      <div class="prose">
+        <h3 style="margin-bottom:12px">Camera to robot</h3>
+        <p>A fixed transform from <code>wrist_3_link</code> to the camera (the lab 5 mount values) is chained with forward kinematics in TF. Each cloud is transformed at its own timestamp, so the transform matches where the wrist was when the frame was taken.</p>
+<pre class="code" style="margin:16px 0">p_base = T_base←wrist(q) · T_wrist←cam · p_cam
+<span class="c"># T_wrist←cam: xyz (−0.025, 0.13, 0) m, rpy 0</span></pre>
+        <p><code>verify_calibration</code> drives the fingertips to 5 cm, then 1 cm, above the tape center or a detected block, and we measure the miss with a ruler. The kind of error tells you what to fix:</p>
+        <div class="tbl-wrap">
+          <table>
+            <thead><tr><th>Error you see</th><th>What to fix</th></tr></thead>
+            <tbody>
+              <tr><td>Same xy offset everywhere</td><td>camera xyz</td></tr>
+              <tr><td>Grows away from the image center</td><td>camera tilt (rpy)</td></tr>
+              <tr><td>Wrong height</td><td>gripper length or table z</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="prose">
+        <h3 style="margin-bottom:12px">How we avoid collisions</h3>
+        <p class="sub-label">In the planner</p>
+        <ul>
+          <li>MoveIt scene: the table, back wall and lab computer as boxes, from <code>obstacles.yaml</code>.</li>
+          <li>The camera mount and gripper are attached to wrist_3 as boxes, so IK and RRT keep them clear too.</li>
+          <li>IK is called with collision checking on.</li>
+          <li>The table box sits about 10 cm below the real table, so the fingertips can still reach a block.</li>
+        </ul>
+        <p class="sub-label" style="margin-top:20px">In our own code</p>
+        <ul>
+          <li>Lateral moves only at travel height (table + 176 mm).</li>
+          <li>Fingertips never go below table + 3 mm.</li>
+          <li>Never pick a block within 12 cm of the tower.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="sub">
+      <h3 style="margin-bottom:14px">What happens when something goes wrong</h3>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>Situation</th><th>What the robot does</th></tr></thead>
+          <tbody>
+            <tr><td>Needed color not in view</td><td>Look again (up to 5 times), then raise the camera 5 cm and look; then slide 25 cm to each side and look. Still none: stop cleanly in STOPPED, arm at observe, gripper open.</td></tr>
+            <tr><td>RRT plan fails</td><td>Retry, up to 3×. RRTConnect is random, so a second try often works.</td></tr>
+            <tr><td>IK or a straight line fails during a pick or place</td><td>Put the held block back where it came from, lift, return to observe.</td></tr>
+            <tr><td>Close-up sees a different block (&gt; 6 cm away)</td><td>Use the far-look pose instead.</td></tr>
+            <tr><td>Tower look is implausible (&gt; 3 cm, or yaw &gt; 15°)</td><td>Keep the previous estimate (for yaw alone, keep the old yaw and use the shift).</td></tr>
+            <tr><td>Operator wants to stop</td><td><code>/skyscraper/abort</code> stops before the next motion; the e-stop stops now. Start again from observe.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="callout orange" style="margin-top:20px"><b>Honest gap.</b> There is no grasp confirmation. The gripper gives no width feedback, and our camera check was unreliable, so pick retries are off.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ═════════════ 07 TESTING ═════════════ -->
+<section class="floor" id="testing" data-floor="Testing">
+  <span class="sheet-no">Sheet S7</span>
+  <div class="wrap">
+    <div class="floor-head">
+      <p class="eyebrow"><span class="fl">07</span> Testing</p>
+      <h2>A ladder: each rung had to pass before the next</h2>
+      <p class="lede">Each step, with its exact commands and what “pass” looks like, is written up in <a href="https://github.com/vihaanm23/106a_finalproj/blob/main/skyscraper/TESTING.md">TESTING.md</a>. It was written for an earlier version, a three-layer RGB tower, so some of its examples are out of date; the steps still apply.</p>
+    </div>
+    <div class="ladder rv">
+      <div>Unit tests (no ROS)</div><div>Dry run with real MoveIt</div><div>Touch test at 5 cm, 1 cm</div><div>1 block</div><div>1 layer</div><div>Full tower + push</div>
+    </div>
+    <div class="sub cols cols-3">
+      <div class="card rv"><span class="n">UNIT TESTS</span><h4>Pure Python, on a laptop</h4><p>31 tests: slot geometry, the finger and support checks, block finding on synthetic clouds, frame clustering, and tower re-location recovering a known shift and yaw.</p></div>
+      <div class="card rv"><span class="n">DRY RUN</span><h4>Real perception, real planning, no motion</h4><p>MoveIt plans every move and the arm never moves. It catches unreachable targets and bad IK before the robot does, and checks the clean stop when a color runs out.</p></div>
+      <div class="card rv"><span class="n">EVERY REAL RUN</span><h4>Replayable logs</h4><p>Writes <code>metrics.csv</code> (one row per block), <code>summary.json</code>, and the detection and tower images to a timestamped folder, so a failure can be replayed.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ═════════════ 08 REFERENCE ═════════════ -->
+<section class="floor alt" id="reference" data-floor="Reference">
+  <span class="sheet-no">Sheet S8</span>
+  <div class="wrap">
+    <div class="floor-head">
+      <p class="eyebrow"><span class="fl">08</span> Reference</p>
+      <h2>Key numbers, how the design changed, and what we built</h2>
+    </div>
+
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>What</th><th>Value</th><th>Why</th></tr></thead>
+        <tbody>
+          <tr><td>Block</td><td class="num">75 × 25 × 14 mm</td><td>measured</td></tr>
+          <tr><td>Gripper opening / finger</td><td class="num">32.5 mm / 8 mm</td><td>measured; sets the 13.75 mm minimum gap</td></tr>
+          <tr><td>Gap between blocks</td><td class="num">25 mm</td><td>finger fits and opens; outer block still supported</td></tr>
+          <tr><td>Snapshot</td><td class="num">10 frames, 3 cm, ≥ 30%</td><td>one bad frame can't move the arm</td></tr>
+          <tr><td>Top-face band</td><td class="num">8 mm</td><td>keeps a block's sides out of its center</td></tr>
+          <tr><td>Close-up camera height</td><td class="num">0.33 m</td><td>above the depth minimum; block stays in frame</td></tr>
+          <tr><td>Pick shift toward camera</td><td class="num">5 mm</td><td>removes constant leftover calibration error</td></tr>
+          <tr><td>Straight lines</td><td class="num">≤ 0.2 m/s, release 4 mm up</td><td>don't knock the tower</td></tr>
+          <tr><td>Travel height</td><td class="num">table + 176 mm</td><td>clears 8 layers plus a held block</td></tr>
+          <tr><td>Straight-line IK</td><td class="num">every 1 cm, max step 0.35 rad</td><td>catches wrist flips</td></tr>
+          <tr><td>Verify tolerances</td><td class="num">6 mm, 10 mm, 8°</td><td>height, xy, yaw</td></tr>
+          <tr><td>Push</td><td class="num">21 mm up, 30 cm at 10%</td><td>topple in place; blocks slide, not fly</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="muted small" style="margin-top:10px">All in <code>skyscraper_common/config.py</code>.</p>
+
+    <div class="sub">
+      <h3 style="margin-bottom:20px">How the design changed along the way</h3>
+      <div class="timeline">
+        <div>
+          <h4>Dec 3</h4>
+          <ol>
+            <li>Wooden blocks found by depth alone; 3 × 3 tower; blue tape.</li>
+            <li>Colored blocks, HSV blobs, R G B layers, purple tape, push demolition.</li>
+            <li>Retries: grasp check, camera raise, RRT re-plans.</li>
+            <li>Real block size: 75 × 25 × 14 mm.</li>
+            <li>Fingers touched the table, so we measured the gripper length.</li>
+            <li>Depth-shape centers: tried, then reverted.</li>
+            <li class="key">Close-up look: added, cut for speed, then restored at 0.33 m.</li>
+            <li>Detection rewritten: per-point HSV, top-face mean.</li>
+            <li>2 × 2 tower; camera offset tunable live.</li>
+            <li class="key">Tower look before each place; one color per layer.</li>
+          </ol>
+        </div>
+        <div>
+          <h4>Dec 4</h4>
+          <ol>
+            <li class="key">4 red/green layers, then 8.</li>
+            <li>Faster moves: speed scales raised.</li>
+            <li>Picks shifted toward the camera: 1 cm, then 5 mm.</li>
+            <li>Grasp and place retries off.</li>
+            <li>Search sweep ±25 cm.</li>
+            <li>Looser detection tolerances.</li>
+          </ol>
+        </div>
+      </div>
+    </div>
+
+    <div class="sub cols cols-2">
+      <div>
+        <h3 style="margin-bottom:12px">Reused</h3>
+        <ul class="prose">
+          <li>UR driver, MoveIt 2, RealSense driver.</li>
+          <li>Lab 5: the camera mount transform, the per-point HSV idea, IK and planning service calls, <code>/toggle_gripper</code>.</li>
+          <li>Lab 8: the snapshot-and-median idea.</li>
+        </ul>
+      </div>
+      <div>
+        <h3 style="margin-bottom:12px">Built for this project</h3>
+        <ul class="prose">
+          <li>The orchestrator: 16-block build, search, recovery, demolition.</li>
+          <li>Tower geometry, finger and support checks.</li>
+          <li>The close-up look and tower re-location.</li>
+          <li>Straight-line IK with the joint-jump check; grasp-yaw choice.</li>
+          <li>Tower height-map verifier, metrics logging, <code>hsv_tuner</code>, <code>run.sh</code>.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <div class="mini">
+      <svg viewBox="0 0 120 180" aria-hidden="true">
+        <rect x="0" y="176" width="120" height="4" fill="#7b4fc4"/>
+        <rect x="10" y="154" width="100" height="20" fill="#b8372f"/>
+        <rect x="10" y="132" width="34" height="20" fill="#5cb37e"/><rect x="76" y="132" width="34" height="20" fill="#5cb37e"/>
+        <rect x="10" y="110" width="100" height="20" fill="#b8372f"/>
+        <rect x="10" y="88" width="34" height="20" fill="#5cb37e"/><rect x="76" y="88" width="34" height="20" fill="#5cb37e"/>
+        <rect x="10" y="66" width="100" height="20" fill="#b8372f"/>
+        <rect x="10" y="44" width="34" height="20" fill="#5cb37e"/><rect x="76" y="44" width="34" height="20" fill="#5cb37e"/>
+        <rect x="10" y="22" width="100" height="20" fill="#b8372f"/>
+        <rect x="10" y="0" width="34" height="20" fill="#5cb37e"/><rect x="76" y="0" width="34" height="20" fill="#5cb37e"/>
+      </svg>
+      <div>
+        <h3>Skyscraper</h3>
+        <p>EECS C106A / 206A · Fall 2026 · Team 36<br>Logan W · Vihaan M · Colbren F · Gabriel R</p>
+      </div>
+    </div>
+    <a class="up" href="#main">Back to the ground floor ↑</a>
+  </div>
+</footer>
+
+<script src="assets/js/site.js"></script>
+</body>
+</html>

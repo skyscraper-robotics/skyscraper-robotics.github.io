@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Skyscraper · EECS C106A/206A Final Project</title>
+  <meta name="description" content="A UR7e that finds scattered blocks with a wrist camera, builds a 16-block crossed tower, then knocks it all down. EECS C106A/206A Fall 2026, Team 36.">
+  <meta property="og:title" content="Skyscraper: a UR7e that builds a 16-block tower, then knocks it down">
+  <meta property="og:description" content="Color + depth perception, a close-up look before every pick, and tower re-location before every place. EECS C106A/206A Fall 2026, Team 36.">
+  <meta property="og:image" content="assets/img/demo-poster.jpg">
+  <meta name="theme-color" content="#16171c">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect y='12' width='16' height='4' fill='%23b8372f'/%3E%3Crect y='7' width='6' height='4' fill='%235cb37e'/%3E%3Crect x='10' y='7' width='6' height='4' fill='%235cb37e'/%3E%3Crect y='2' width='16' height='4' fill='%23b8372f'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the report</a>
+
+<header class="topbar">
+  <div class="wrap">
+    <a class="brand" href="index.html" aria-label="Skyscraper home">
+      <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      Skyscraper <small>· Team 36</small>
+    </a>
+    <nav class="tabs" aria-label="Pages">
+      <a href="index.html" aria-current="page">Report</a>
+      <a href="stack.html">The Stack</a>
+      <a class="ext" href="https://github.com/vihaanm23/106a_finalproj">Code</a>
+      <a class="ext" href="assets/skyscraper-slides.pdf">Slides</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+
+<!-- ═════════════ HERO ═════════════ -->
+<section class="hero">
+  <div class="wrap">
+    <div>
+      <p class="eyebrow">EECS C106A / 206A · Fall 2026 · Team 36</p>
+      <h1>Skyscraper<span class="tick">.</span></h1>
+      <p class="lede">A UR7e that finds scattered blocks with a wrist camera, builds a 16-block crossed tower, then knocks it all down.</p>
+      <p class="names">Logan W · Vihaan M · Colbren F · Gabriel R</p>
+      <div class="cta">
+        <a class="btn btn-pink" href="#demo">Watch the demo</a>
+        <a class="btn" href="stack.html">Inside the stack →</a>
+      </div>
+    </div>
+    <div>
+      <div class="stage">
+        <svg id="tower-svg" viewBox="-292 -335 584 505" role="img" aria-label="Animated isometric sketch: the gripper picks scattered red and green blocks and stacks them into an 8-layer crossed tower on a purple tape cross, then pushes the tower over."></svg>
+        <div class="stage-hud top"><span class="state" id="hud-state" aria-live="polite">OBSERVE</span></div>
+        <div class="stage-hud bot"><span class="count" id="hud-count">block 0/16</span><span class="layer" id="hud-layer">layer 0/8</span></div>
+      </div>
+      <div class="stage-controls">
+        <button class="btn" id="tower-btn" type="button">Start build</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="spec" aria-label="Key numbers">
+  <div class="wrap">
+    <div class="spec-item"><div class="num">16</div><p><b>blocks in 8 layers,</b> 2 per layer, each layer turned 90°.</p></div>
+    <div class="spec-item"><div class="num">3.75<small> mm</small></div><p><b>clearance per side:</b> the gripper opens to 32.5 mm around a 25 mm block.</p></div>
+    <div class="spec-item"><div class="num">0</div><p><b>AR tags or learned models.</b> Color and depth only; purple tape marks the base.</p></div>
+    <div class="spec-item"><div class="num">112<small> mm</small></div><p><b>tall when finished,</b> and every block placed relative to the tower the camera actually sees.</p></div>
+  </div>
+</section>
+
+<!-- ═════════════ 01 DEMO ═════════════ -->
+<section class="floor night" id="demo" data-floor="Demo">
+  <span class="sheet-no">Sheet 01</span>
+  <div class="wrap">
+    <div class="floor-head">
+      <p class="eyebrow"><span class="fl">01</span> Demo</p>
+      <h2>Watch it build the tower, then knock it down</h2>
+    </div>
+    <div class="demo-grid">
+      <figure class="demo-video rv">
+        <video id="demo-video" controls playsinline muted preload="metadata" poster="assets/img/demo-poster.jpg" aria-label="Demo video: the UR7e builds the red and green tower on the purple tape, then pushes it over. Sped up, no sound.">
+          <source src="assets/video/skyscraper-demo.mp4" type="video/mp4">
+          Your browser can't play this video. <a href="assets/video/skyscraper-demo.mp4">Download the MP4</a>.
+        </video>
+        <figcaption>One full run, sped up to 26 s, no sound.</figcaption>
+      </figure>
+      <div class="demo-side">
+        <p class="lede">One service call starts it. The robot finds the blocks, stacks all 8 layers on the tape, checks the tower, then pushes it over. Click a time to jump there.</p>
+        <ol class="chapters" aria-label="Video chapters">
+          <li><button type="button" data-t="0"><span class="t">0:00</span><span><b>Scattered start</b>Blocks lie at any angle around the purple tape. Far look, close-up, pick.</span></button></li>
+          <li><button type="button" data-t="11.6"><span class="t">0:12</span><span><b>More blocks</b>A teammate sets out more blocks mid-run. The next far look finds them.</span></button></li>
+          <li><button type="button" data-t="23.2"><span class="t">0:23</span><span><b>Last block</b>The final green block goes on layer 8.</span></button></li>
+          <li><button type="button" data-t="25.3"><span class="t">0:25</span><span><b>The push</b>Gripper closed, down to layer 2, a slow 30 cm sweep. The blocks stay on the table.</span></button></li>
+        </ol>
+        <div class="watch">
+          <div class="rule-top"><span class="k">Watch for 01</span><h3>A far look, a close-up, then a look at the tower</h3><p class="muted small">The camera rides on the wrist, so the arm moves it to measure each block from directly above.</p></div>
+          <div class="rule-top"><span class="k">Watch for 02</span><h3>The wrist takes the shorter of two grasps</h3><p class="muted small">A block turned 180° looks the same, so of the two grasps it picks the one that turns wrist_3 least.</p></div>
+          <div class="rule-top"><span class="k">Watch for 03</span><h3>Every place ends straight down</h3><p class="muted small">Sideways moves happen only at travel height. Then a straight line down onto the tower, releasing 4 mm above the surface.</p></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ═════════════ 02 INTRODUCTION ═════════════ -->
+<section class="floor" id="intro" data-floor="Introduction">
+  <span class="sheet-no">Sheet 02</span>
+  <div class="wrap">
+    <div class="floor-head">
+      <p class="eyebrow"><span class="fl">02</span> Introduction</p>
+      <h2>Build a 16-block crossed tower from blocks scattered anywhere, then knock it all down</h2>
+    </div>
+    <div class="cols cols-7-5">
+      <div class="prose">
+        <h3 style="margin-bottom:12px">The goal</h3>
+        <p>Skyscraper is a fully autonomous build-and-demolish routine for a UR7e arm. Red and green blocks lie anywhere on the table, at any angle. One service call later, the robot has found every block with a RealSense depth camera on its wrist, stacked 16 of them into an 8-layer tower on a purple tape mark, with every layer turned 90° from the one below, and then swept through the base to knock it over without throwing blocks off the table.</p>
+        <p>The tower alternates colors by layer: red, green, red, green. That makes it easy to read for people, and, as we explain under <a href="#implementation">Implementation</a>, it also makes the robot's own view of the tower simpler.</p>
+        <h3 style="margin:28px 0 12px">Why it is interesting</h3>
+        <p>Stacking is a precision problem in disguise. The gripper opens to 32.5 mm around a 25 mm block, leaving <strong>3.75 mm per side</strong>. Every block is placed on top of blocks that were themselves placed with some error, so mistakes add up as the tower rises. The camera is on the wrist, so every move changes what it sees, and depth error grows quickly toward the edge of the frame. We used no AR tags and no learned models: color decides which points belong to a block, and depth gives its pose.</p>
+        <p>The core of the project was finding where precision gets lost and closing each gap with sensing: a close-up look before every pick, and a fresh look at the tower before every place.</p>
+      </div>
+      <div>
+        <p class="sub-label">Where the same problems show up</p>
+        <div class="cols" style="gap:18px">
+          <div class="card rv"><h4>Robotic masonry and construction</h4><p>A bricklaying robot has to place each unit relative to the wall that was actually built, not the wall in the plan. Re-measuring before each place is the same idea.</p></div>
+          <div class="card rv"><h4>Palletizing and mixed-case stacking</h4><p>Pallet layers are often turned 90° so they interlock, just like our crossed layers. Boxes arrive in unknown positions and have to be found first.</p></div>
+          <div class="card rv"><h4>Picking from unstructured tables</h4><p>Kitting and assembly cells need a pose good to a few millimetres from a camera that is also moving. A cheap sensor works if you look from the right place.</p></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ═════════════ 03 DESIGN ═════════════ -->
+<section class="floor alt" id="design" data-floor="Design">
+  <span class="sheet-no">Sheet 03</span>
+  <div class="wrap">
+    <div class="floor-head">
+      <p class="eyebrow"><span class="fl">03</span> Design</p>
+      <h2>Fast where it is safe, slow and measured where it matters</h2>
+      <p class="lede">We set six design criteria, chose a design that met them, and paid for accuracy with time where we had to.</p>
+    </div>
+
+    <div class="sub" style="margin-top:0">
+      <p class="sub-label">Design criteria</p>
+      <ol class="criteria">
+        <li><span class="id">C1</span><div><h4>Find blocks anywhere</h4><p>Any position and angle on the table, with no fixtures, AR tags or learned models.</p></div><span class="how">color + depth only; a search if a needed color is not in view</span></li>
+        <li><span class="id">C2</span><div><h4>Grasp within 3.75 mm per side</h4><p>The pose has to be good enough that the open fingers clear the block on both sides.</p></div><span class="how">fingers 32.5 mm open, block 25 mm wide</span></li>
+        <li><span class="id">C3</span><div><h4>Build 16 blocks, 8 crossed layers</h4><p>Without placement errors adding up layer after layer.</p></div><span class="how">each layer turned 90°, 112 mm tall</span></li>
+        <li><span class="id">C4</span><div><h4>Never knock the tower while building</h4><p>No sideways sweeps near blocks, gentle releases.</p></div><span class="how">lateral moves only at travel height</span></li>
+        <li><span class="id">C5</span><div><h4>Knock it down, keep it on the table</h4><p>Topple the tower so every block stays near the tower spot.</p></div><span class="how">success = every block found, all within 30 cm</span></li>
+        <li><span class="id">C6</span><div><h4>Fail safely</h4><p>When something goes wrong, put a held block back, return to observe and stop with a reason.</p></div><span class="how">STOPPED or FAILED state, arm at observe, gripper open</span></li>
+      </ol>
+    </div>
+
+    <div class="sub cols cols-5-7">
+      <div class="prose">
+        <h3>The design we chose</h3>
+        <p>A single <strong>orchestrator</strong> state machine sits between seeing and moving. Three perception nodes turn the wrist camera's colored point cloud into block poses, the tower base (from the purple tape) and the tower's current height and pose. The orchestrator reads all of it and decides everything: which block to take next, where to look from, and how to move.</p>
+        <p>Two sensing steps carry the precision. Before every pick the camera moves straight over the chosen block for a <strong>close-up</strong>. Before every place it looks at the tower and <strong>re-locates</strong> it from the blocks already placed. Motion is split the same way: MoveIt's RRTConnect for long moves high above everything, and our own straight-line IK for the vertical moves into and out of a block or the tower.</p>
+      </div>
+      <figure class="rv">
+        <img src="assets/img/closeup.jpg" alt="Slide comparing the far look (camera about 0.6 m up, ray angle up to 30 degrees, 3.3x depth noise, about 14 mm miss from 1 degree of tilt) with the close-up (0.33 m, about 0 degrees, 1x noise, about 6 mm miss).">
+        <figcaption><b>Close-up vs far look.</b> Moving the camera over the block cuts depth noise about 3.3× and takes the block's side out of view. Because every close-up has the same geometry, the leftover calibration error is constant, so one 5 mm shift removes it.</figcaption>
+      </figure>
+    </div>
+
+    <div class="sub">
+      <h3>Trade-offs</h3>
+      <p class="muted" style="max-width:68ch;margin-bottom:20px">Each choice below gave up something. We picked these because they met the criteria on our hardware with the time we had.</p>
+      <div class="trade" role="table" aria-label="Design trade-offs">
+        <div class="hd" role="columnheader">Decision</div><div class="hd" role="columnheader">What we chose</div><div class="hd" role="columnheader">What it cost</div>
+        <div role="cell">How to find blocks</div><div class="chose" role="cell" data-k="Chose"><b>Per-point HSV color + depth geometry.</b> The blocks are solid, saturated colors. Color only decides which points; depth gives the pose. Runs every frame on the CPU at about 10 Hz.</div><div role="cell" data-k="Cost">Sensitive to lighting, so we wrote <code>hsv_tuner</code> with live sliders. Red's hue wraps around 0, so each color is a list of ranges. An AR tag on a 25 mm face would be tiny and covered once stacked.</div>
+        <div role="cell">Blocks per layer</div><div class="chose" role="cell" data-k="Chose"><b>Two, with a 25 mm gap.</b> A finger must fit between neighbors and open (gap ≥ 13.75 mm), and an outer block must rest on the layer below.</div><div role="cell" data-k="Cost">Three-wide needs a gap ≤ 12.5 mm for support, so no gap satisfies both. A narrower, taller tower: 8 layers from 16 blocks.</div>
+        <div role="cell">Where to measure a block</div><div class="chose" role="cell" data-k="Chose"><b>Close-up at 0.33 m before every pick.</b> Above the depth camera's ~0.2 m minimum; at 0.30 m a block could slip out of frame.</div><div role="cell" data-k="Cost">An extra move per block. We cut it once for speed, saw edge-of-frame misses come back, and restored it.</div>
+        <div role="cell">Where to place a block</div><div class="chose" role="cell" data-k="Chose"><b>Re-locate the tower before every place,</b> from the blocks already placed, and place relative to that.</div><div role="cell" data-k="Cost">Another camera move per block. We made each layer one color so “the layer below” is simply the other color, one block lower.</div>
+        <div role="cell">How to move</div><div class="chose" role="cell" data-k="Chose"><b>RRTConnect above travel height; straight lines near blocks.</b> IK every 1 cm, seeded with the last solution.</div><div role="cell" data-k="Cost">Many more IK calls, and a check for wrist flips (any joint step &gt; 0.35 rad rejects the line before moving).</div>
+        <div role="cell">How to demolish</div><div class="chose" role="cell" data-k="Chose"><b>A low, slow push</b> through layer 2 at 10% speed. Hitting low topples the tower in place.</div><div role="cell" data-k="Cost">Blocks end up anywhere nearby, so the robot looks again to check. Our first default, unstacking top-down into a grid, is still built in.</div>
+        <div role="cell">Retries</div><div class="chose" role="cell" data-k="Chose"><b>Pick and place retries off.</b> The gripper gives no width feedback, and our camera-based grasp check was unreliable.</div><div role="cell" data-k="Cost">A missed grasp is not caught. Plan failures are still retried, but a failed pick or place puts the block back and ends the run (FAILED) instead of stacking on an incomplete layer.</div>
+      </div>
+    </div>
+
+    <div class="sub">
+      <h3 style="margin-bottom:22px">How these choices hold up in a real application</h3>
+      <div class="cols cols-3">
+        <div class="rule-top rv"><span class="k">Robustness</span><p>No single camera frame can move the arm: every look takes 10 frames, clusters them and keeps the median. Implausible results are ignored, such as a close-up more than 6 cm from the far look, or a tower correction that moves it over 3 cm (a yaw correction over 15° is dropped, keeping the shift). Re-locating the tower stops small errors from stacking.</p></div>
+        <div class="rule-top rv"><span class="k">Durability</span><p>Nothing touches the tower at speed. Sideways moves happen only at travel height (table + 176 mm), every place ends with a straight line down from 5 cm above, capped at 0.2 m/s, fingertips never go below table + 3 mm, and the MoveIt scene includes the table, wall, monitor, camera mount and gripper.</p></div>
+        <div class="rule-top rv"><span class="k">Efficiency</span><p>Two extra looks per block cost time; we spent it on accuracy because a dropped tower costs far more than a slow one. Big moves go through MoveIt at full speed; only the straight lines near blocks and the tower are capped, at 0.2 m/s. In an industrial cell the close-up could come from a second, fixed camera.</p></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ═════════════ 04 IMPLEMENTATION ═════════════ -->
+<section class="floor" id="implementation" data-floor="Implementation">
+  <span class="sheet-no">Sheet 04</span>
+  <div class="wrap">
+    <div class="floor-head">
+      <p class="eyebrow"><span class="fl">04</span> Implementation</p>
+      <h2>One state machine sits between seeing and moving</h2>
+      <p class="lede">The hardware is the standard lab cell; nearly all of the work is in software we wrote in ROS 2 Humble, MoveIt 2 and Python. The <a href="stack.html">Stack</a> page goes through every node and algorithm in depth.</p>
+    </div>
+
+    <div class="sub" style="margin-top:0">
+      <h3>Hardware</h3>
+      <ul class="hw" style="margin-top:14px">
+        <li><span class="k">Arm</span><div><b>Universal Robots UR7e</b><span>Six-axis arm, driven through the UR ROS 2 driver with joint trajectories.</span></div></li>
+        <li><span class="k">Gripper</span><div><b>Lab parallel gripper</b><span>Opens to 32.5 mm, 8 mm fingers, open/close through <code>/toggle_gripper</code>. No width or force feedback.</span></div></li>
+        <li><span class="k">Camera</span><div><b>Intel RealSense depth camera</b><span>On wrist_3 with the lab 5 mount. Publishes a colored point cloud; the camera-to-wrist transform is fixed.</span></div></li>
+        <li><span class="k">Blocks</span><div><b>16 blocks, 75 × 25 × 14 mm</b><span>8 red and 8 green, one color per layer. Lying flat, anywhere on the table.</span></div></li>
+        <li><span class="k">Marker</span><div><b>Purple tape cross</b><span>Marks the tower base. Purple is far from the red and green block hues, and the tape lies flat on the table, so it is never mistaken for a block.</span></div></li>
+        <li><span class="k">Compute</span><div><b>Lab workstation</b><span>ROS 2 Humble, MoveIt 2, Python 3. Perception runs on the CPU at about 10 Hz.</span></div></li>
+      </ul>
+    </div>
+
+    <div class="sub">
+      <h3 style="margin-bottom:24px">Software</h3>
+      <div class="flow rv">
+        <div class="flow-col">
+          <h4>01 Sense</h4>
+          <div class="node"><b>RealSense</b><span>on wrist_3</span><code>PointCloud2</code></div>
+        </div>
+        <div class="flow-col">
+          <h4>02 Perceive</h4>
+          <div class="node"><b>block_detector</b><span>pose of every block</span><code>/block_poses/*</code></div>
+          <div class="node"><b>tape_detector</b><span>tower base from the tape</span><code>/tape_pose</code></div>
+          <div class="node"><b>tower_state</b><span>height, center, yaw</span><code>/tower_state</code></div>
+        </div>
+        <div class="flow-col">
+          <h4>03 Decide</h4>
+          <div class="node brain"><b style="font-family:var(--f-display);font-size:22px">Orchestrator</b><span>Reads everything, decides everything</span>
+            <div class="states"><i>OBSERVE</i><i>DETECT</i><i>CLOSE-UP</i><i>PICK</i><i>RELOCATE</i><i>PLACE</i><i>VERIFY</i><i class="loop">↻ ×16</i></div>
+            <span style="margin-top:10px;font-family:var(--f-mono);font-size:12px">then DEMOLISH · start · demolish · abort</span>
+          </div>
+        </div>
+        <div class="flow-col">
+          <h4>04 Plan + act</h4>
+          <div class="node"><b>tower_planner</b><span>slots and build order</span><code>pure Python</code></div>
+          <div class="node"><b>IK + motion</b><span>MoveIt IK, RRTConnect</span><code>/compute_ik</code></div>
+          <div class="node"><b>UR7e + gripper</b><span>joint trajectories</span><code>/toggle_gripper</code></div>
+        </div>
+      </div>
+      <p class="flow-note">The camera rides on the wrist, so every move changes what it sees.</p>
+      <p class="muted" style="max-width:70ch;margin-top:26px">Three ROS 2 packages: <code>perception</code> (block, tape and tower detection, plus the HSV tuner), <code>planning</code> (orchestrator, tower planner, IK and motion, calibration check, planning scene) and <code>skyscraper_common</code> (every tunable value in one <code>config.py</code>, shared geometry, run logging). <code>run.sh</code> pulls, builds, enables robot comms, launches everything and starts the run.</p>
+    </div>
+
+    <div class="sub">
+      <h3 style="margin-bottom:8px">How a block goes from the table to the tower</h3>
+      <p class="muted" style="max-width:68ch;margin-bottom:22px">The same cycle runs 16 times. Then the demolition starts.</p>
+      <ol class="cycle">
+        <li><b>OBSERVE</b><span>Far look from the observe pose. Wait 1 s after the arm stops, then take 10 frames and keep the median of each block.</span></li>
+        <li><b>DETECT</b><span>Choose the block of the next layer's color closest to the robot's base, never one within 12 cm of the tower. None in view after 5 tries: raise 5 cm, then look 25 cm to each side.</span></li>
+        <li><b>CLOSE-UP</b><span>Put the camera straight over the block, 0.33 m above the table (never below travel height), already turned to the grasp yaw, and re-measure x, y and yaw.</span></li>
+        <li><b>PICK</b><span>Straight down, fingertips at half the block's height, the shorter of the two grasps. Close, then straight up.</span></li>
+        <li><b>RELOCATE</b><span>Camera over the tower. Find the blocks already placed (the layer below, plus any on this layer) by color and height, match each to its slot, solve for the tower's real center and yaw.</span></li>
+        <li><b>PLACE</b><span>RRTConnect at travel height, then straight lines down: to 5 cm above, then to the final height, at most 0.2 m/s. Release 4 mm above the surface.</span></li>
+        <li><b>VERIFY</b><span>Back at the observe pose, read the tower's height map and log height, xy and yaw error for the block (ok, misaligned or missing). A miss is logged, and the build goes on.</span></li>
+        <li class="loop"><b>↻ ×16, then DEMOLISH</b><span>Close the gripper, descend to layer 2, sweep 30 cm at 10% speed, lift, and look again.</span></li>
+      </ol>
+    </div>
+
+    <div class="sub cols cols-2 center">
+      <div class="prose">
+        <h3>Finding a block: color picks the points, depth gives the pose</h3>
+        <p>Each cloud is moved into the robot's base frame at its own timestamp, so the moving wrist doesn't smear it. Points of a block color that sit above the table are drawn from above at 1 mm per pixel and split into blobs. Each block's pose comes from its <strong>top face only</strong>: from an angle the camera also sees a side, which would pull the center toward the camera. Wrong-sized blobs (beyond ±60%) are dropped.</p>
+        <p class="callout"><b>Why one color per layer?</b> From above, a red layer never merges with the green layer under it, so for tower re-location “the layer below” is just the other color, one block lower.</p>
+      </div>
+      <pre class="code rv"><span class="c"># one block's points, base frame</span>
+z_top = 95th percentile of z
+F = { p : z_p ≥ z_top − 8 mm }   <span class="c"># top face</span>
+<span class="h">(x, y) = mean(F_xy)</span>
+v₁ = top eigenvector of cov(F_xy)
+<span class="h">ψ = atan2(v₁y, v₁x) mod 180°</span>
+
+<span class="c"># tower re-location from the blocks already placed</span>
+e_i = ψ_i,detected − ψ_i,planned  (mod 180°)
+<span class="p">Δψ = ½ · atan2(Σ sin 2e_i, Σ cos 2e_i)</span>
+<span class="p">c  = mean_i [ d_i − R(Δψ) · o_i ]</span></pre>
+    </div>
+  </div>
+</section>
+
+<!-- ═════════════ 05 RESULTS ═════════════ -->
+<section class="floor dark" id="results" data-floor="Results">
+  <span class="sheet-no">Sheet 05</span>
+  <div class="wrap">
+    <div class="floor-head">
+      <p class="eyebrow"><span class="fl">05</span> Results</p>
+      <h2>It builds the full tower. The misses showed us where precision was lost</h2>
+      <p class="lede">The finished system runs the whole sequence from one call: find, close-up, pick, re-locate, place and verify, 16 times, then push the tower over and check that every block stayed nearby. The <a href="#demo" style="color:#fff">demo video</a> shows a full run.</p>
+    </div>
+    <!-- TODO(team): add measured numbers from ~/skyscraper_runs/*/summary.json here
+         (placement success rate, mean/max xy error, build time, demolition success). -->
+
+    <div class="cols cols-7-5">
+      <figure class="rv">
+        <img src="assets/img/edge-of-frame.jpg" alt="Illustration of the wrist camera's far look: accuracy rings around the image center, with a green block at the top-right edge circled as the biggest miss.">
+        <figcaption><b>Our biggest misses:</b> blocks near the edge of the camera's view from the observe pose. Picks near the image center landed fine.</figcaption>
+      </figure>
+      <div class="prose">
+        <h3 style="color:#fff;margin-bottom:12px">Why the edge of the frame is worse</h3>
+        <p>The RealSense measures depth by stereo disparity, so depth noise grows with the square of distance (δZ = Z² · δd / (f<sub>x</sub> · B)). Off-center, that depth error turns into sideways error along the camera ray: δX = tan θ · δZ, which is zero straight below the camera and about 0.58 · δZ at 30°. A small camera tilt does the same, and grows as 1 / cos² θ. On top of that, a block seen from an angle shows a side face that drags its center toward the camera.</p>
+        <p>The close-up fixes all three at once: the ray angle drops to about 0°, depth noise drops about 3.3×, and the side face leaves the view.</p>
+      </div>
+    </div>
+
+    <figure class="sub rv">
+      <img src="assets/img/depth-geometry.jpg" alt="Diagram: a RealSense far look with a block at the center of the frame and one at the edge at 30 degrees; the same depth error gives zero sideways error at the center but tan(theta) times the depth error at the edge.">
+      <figcaption><b>Side view, not to scale.</b> The same depth error δZ gives no sideways error under the camera, but slides the measured point along the ray at the edge of the frame.</figcaption>
+    </figure>
+
+    <div class="sub">
+      <h3 style="color:#fff;margin-bottom:18px">What we found, and what we changed</h3>
+      <div class="tbl-wrap" style="background:var(--navy-2);border-color:#34496d">
+        <table>
+          <thead><tr><th>What we saw</th><th>Cause</th><th>Fix</th></tr></thead>
+          <tbody style="color:var(--navy-ink)">
+            <tr><td>Picks missed blocks near the edge of the frame</td><td>Depth noise and camera tilt error grow off-center; the side face is in view</td><td>Close-up look at 0.33 m before every pick</td></tr>
+            <tr><td>Grasps landed consistently too far from the camera</td><td>Leftover hand-eye calibration error, constant once every close-up has the same geometry</td><td>Shift every pick toward the camera: first 1 cm, then 5 mm</td></tr>
+            <tr><td>Errors stacking up the tower</td><td>Each block was placed relative to the plan, not the real tower</td><td>Re-locate the tower from the placed blocks before every place</td></tr>
+            <tr><td>Fingers touched the table</td><td>Gripper length was a guess</td><td>Measured it (0.163 m); fingertips never go below table + 3 mm</td></tr>
+            <tr><td>Verifier reported blocks “missing” that were there</td><td>The height-map check is too strict for a tall, thin tower</td><td>Log it, but don't act on it; the next tower look does the correcting</td></tr>
+            <tr><td>Grasp check gave false misses</td><td>No gripper feedback; the camera check was unreliable</td><td>Pick and place retries turned off</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="muted" style="margin-top:12px;font-size:14px">The tower grew in steps as each fix landed: a 3 × 3 wooden tower found by depth alone, then colored blocks, then 2 × 2, then 4 red/green layers, then all 8.</p>
+    </div>
+
+    <div class="sub cols cols-3">
+      <div class="card rv"><span class="n">HOW WE TESTED</span><h4>A ladder, one rung at a time</h4><p>Unit tests without ROS, then a dry run with real perception and real MoveIt planning but no motion, then touch tests at 5 cm and 1 cm, one block, one layer, and finally the full tower with the push.</p></div>
+      <div class="card rv"><span class="n">WHAT EVERY RUN RECORDS</span><h4>metrics.csv and summary.json</h4><p>One row per block (color, target, verify status, xy, height and yaw error, time), plus a run summary and the detection and tower images, so a failure can be replayed.</p></div>
+      <div class="card rv"><span class="n">WHAT “DONE” MEANS</span><h4>Verify tolerances</h4><p>A block is ok within ±6 mm in height, 10 mm in xy and 8° in yaw. Demolition succeeds when every block is found again within 30 cm of the tower spot.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ═════════════ 06 CONCLUSION ═════════════ -->
+<section class="floor" id="conclusion" data-floor="Conclusion">
+  <span class="sheet-no">Sheet 06</span>
+  <div class="wrap">
+    <div class="floor-head">
+      <p class="eyebrow"><span class="fl">06</span> Conclusion</p>
+      <h2>Sensing in the right place beat a better sensor</h2>
+      <p class="lede">The arm, gripper and camera were the standard lab set. The project worked once we measured each block and the tower from where measurements are accurate, instead of trusting one look from far away.</p>
+    </div>
+
+    <div class="cols cols-2">
+      <div>
+        <h3 style="margin-bottom:14px">Did we meet our criteria?</h3>
+        <div class="tbl-wrap">
+          <table>
+            <thead><tr><th>Criterion</th><th>Result</th></tr></thead>
+            <tbody>
+              <tr><td>C1 Find blocks anywhere</td><td>Yes, with color tuned to the room's lighting by hand. A search covers colors not in view.</td></tr>
+              <tr><td>C2 Grasp within 3.75 mm</td><td>Yes, after the close-up look and the 5 mm pick correction.</td></tr>
+              <tr><td>C3 16 blocks, 8 layers</td><td>Yes: the full red/green tower, with each place relative to the re-located tower.</td></tr>
+              <tr><td>C4 Don't knock the tower</td><td>Yes: sideways moves only at travel height, then straight lines down at most 0.2 m/s, and a 4 mm release.</td></tr>
+              <tr><td>C5 Knock it down, keep it on the table</td><td>Yes: low, slow push, then a look to confirm.</td></tr>
+              <tr><td>C6 Fail safely</td><td>Partly. Plans retry, and a failed pick or place puts the block back and stops in FAILED. A missed grasp is not detected.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="prose">
+        <h3 style="margin-bottom:14px">Difficulties</h3>
+        <ul>
+          <li><strong>Lighting.</strong> HSV thresholds that worked in the morning failed later. We built <code>hsv_tuner</code> to retune in seconds.</li>
+          <li><strong>A camera that moves.</strong> Clouds have to be transformed at their own timestamp, and only frames taken a second after the arm stops can be trusted.</li>
+          <li><strong>Tight geometry.</strong> 3.75 mm per side and an 8 mm finger ruled out three blocks per layer; we only found that by writing the constraints down.</li>
+          <li><strong>Wrist flips.</strong> Straight lines near singular poses made a joint jump. We check every step before moving.</li>
+        </ul>
+        <h3 style="margin:26px 0 14px">Flaws and hacks we'd remove</h3>
+        <ul>
+          <li>The 5 mm pick shift toward the camera is an empirical correction for calibration error we never fully found.</li>
+          <li>The MoveIt table box sits about 10 cm below the real table so fingertips can reach blocks; our own code enforces the real limit.</li>
+          <li>No grasp confirmation, so retries are off, and the placement verifier only logs.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="sub">
+      <h3 style="margin-bottom:18px">What we'd do with another month</h3>
+      <div class="cols cols-4">
+        <div class="card rv"><span class="n">01</span><p>Confirm grasps with gripper width or force feedback, then turn retries back on.</p></div>
+        <div class="card rv"><span class="n">02</span><p>Adapt the color thresholds to the lighting automatically instead of tuning by hand.</p></div>
+        <div class="card rv"><span class="n">03</span><p>Detect blocks with a segmentation model instead of HSV ranges. A first SAM 2 version is on the repo's <a href="https://github.com/vihaanm23/106a_finalproj/tree/SAM2">SAM2 branch</a>; the demo run uses HSV.</p></div>
+        <div class="card rv"><span class="n">04</span><p>A 3D-printed claw attachment with thinner fingers, allowing 3 blocks per layer.</p></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ═════════════ 07 TEAM ═════════════ -->
+<section class="floor alt" id="team" data-floor="Team">
+  <span class="sheet-no">Sheet 07</span>
+  <div class="wrap">
+    <div class="floor-head">
+      <p class="eyebrow"><span class="fl">07</span> Team</p>
+      <h2>The crew</h2>
+    </div>
+    <!-- TODO(team): replace each highlighted bio and contribution line; to add a photo,
+         put <img src="assets/img/NAME.jpg" alt="..."> inside the .av div. -->
+    <div class="team">
+      <article class="person rv">
+        <div class="av" aria-hidden="true"><span class="bars"><i></i><i></i><i></i></span><span class="ini">LW</span></div>
+        <h3>Logan W</h3>
+        <p class="role"><span class="todo">Major · year</span></p>
+        <p><span class="todo">One- or two-line bio.</span></p>
+        <p><b>Contributions:</b> <span class="todo">what Logan built.</span></p>
+      </article>
+      <article class="person rv">
+        <div class="av" aria-hidden="true"><span class="bars"><i></i><i></i><i></i></span><span class="ini">VM</span></div>
+        <h3>Vihaan M</h3>
+        <p class="role"><span class="todo">Major · year</span></p>
+        <p><span class="todo">One- or two-line bio.</span></p>
+        <p><b>Contributions:</b> <span class="todo">what Vihaan built.</span></p>
+      </article>
+      <article class="person rv">
+        <div class="av" aria-hidden="true"><span class="bars"><i></i><i></i><i></i></span><span class="ini">CF</span></div>
+        <h3>Colbren F</h3>
+        <p class="role"><span class="todo">Major · year</span></p>
+        <p><span class="todo">One- or two-line bio.</span></p>
+        <p><b>Contributions:</b> <span class="todo">what Colbren built.</span></p>
+      </article>
+      <article class="person rv">
+        <div class="av" aria-hidden="true"><span class="bars"><i></i><i></i><i></i></span><span class="ini">GR</span></div>
+        <h3>Gabriel R</h3>
+        <p class="role"><span class="todo">Major · year</span></p>
+        <p><span class="todo">One- or two-line bio.</span></p>
+        <p><b>Contributions:</b> <span class="todo">what Gabriel built.</span></p>
+      </article>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <div class="mini">
+      <svg viewBox="0 0 120 180" aria-hidden="true">
+        <rect x="0" y="176" width="120" height="4" fill="#7b4fc4"/>
+        <rect x="10" y="154" width="100" height="20" fill="#b8372f"/>
+        <rect x="10" y="132" width="34" height="20" fill="#5cb37e"/><rect x="76" y="132" width="34" height="20" fill="#5cb37e"/>
+        <rect x="10" y="110" width="100" height="20" fill="#b8372f"/>
+        <rect x="10" y="88" width="34" height="20" fill="#5cb37e"/><rect x="76" y="88" width="34" height="20" fill="#5cb37e"/>
+        <rect x="10" y="66" width="100" height="20" fill="#b8372f"/>
+        <rect x="10" y="44" width="34" height="20" fill="#5cb37e"/><rect x="76" y="44" width="34" height="20" fill="#5cb37e"/>
+        <rect x="10" y="22" width="100" height="20" fill="#b8372f"/>
+        <rect x="10" y="0" width="34" height="20" fill="#5cb37e"/><rect x="76" y="0" width="34" height="20" fill="#5cb37e"/>
+      </svg>
+      <div>
+        <h3>Skyscraper</h3>
+        <p>EECS C106A / 206A · Fall 2026 · Team 36<br>Logan W · Vihaan M · Colbren F · Gabriel R</p>
+      </div>
+    </div>
+    <a class="up" href="#main">Back to the ground floor ↑</a>
+  </div>
+</footer>
+
+<script src="assets/js/site.js"></script>
+</body>
+</html>
