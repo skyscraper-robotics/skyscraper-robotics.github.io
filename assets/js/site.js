@@ -408,31 +408,37 @@
       await moveG({ z: 21 }, 380);
       hud('PUSH', 'sweep 30 cm at 10% speed');
       await runPush();
-      // blocks that came to rest overlapping slide apart
-      var from = blocks.map(function (b) { return [b.x, b.y]; });
+      // every loose block ends flat on the table, apart from the others and clear of
+      // the tower: the robot only picks blocks lying flat (TOWER_EXCLUSION_RADIUS 12 cm)
+      var from = blocks.map(function (b) { return [b.x, b.y, b.z, b.tilt]; });
+      blocks.forEach(function (b) { if (b.layer !== 0) { b.z = BH / 2; b.tilt = 0; } });
       relax();
-      var to = blocks.map(function (b) { return [b.x, b.y]; });
-      blocks.forEach(function (b, i) { b.x = from[i][0]; b.y = from[i][1]; });
-      await tween(380, function (t) {
-        blocks.forEach(function (b, i) { b.x = lerp(from[i][0], to[i][0], t); b.y = lerp(from[i][1], to[i][1], t); });
+      var to = blocks.map(function (b) { return [b.x, b.y, b.z, b.tilt]; });
+      await tween(420, function (t) {
+        blocks.forEach(function (b, i) {
+          b.x = lerp(from[i][0], to[i][0], t); b.y = lerp(from[i][1], to[i][1], t);
+          b.z = lerp(from[i][2], to[i][2], t); b.tilt = lerp(from[i][3], to[i][3], t);
+        });
       });
       hud('LIFT', 'look again');
       await moveG({ z: TRAVEL }, 300);
       var inside = blocks.filter(function (b) { return Math.hypot(b.x, b.y) <= 300; }).length;
       hud('DEMOLISH_DONE', inside + '/16 blocks within 30 cm');
-      placedCount = 0;
+      // the bottom layer stays on the tape: the push goes through layer 2
+      placedCount = blocks.filter(function (b) { return b.layer === 0; }).length;
       counts();
       blocks.forEach(function (b) { b.placed = false; });
       await moveG({ x: 60, y: -150, z: 200, yaw: 0, open: OPEN + 4 }, 520);
       setBtn('Build it again', true, build);
     }
 
+    var EXCL = 120;
     function relax() {
       for (var it = 0; it < 600; it++) {
         var moved = false;
         for (var i = 0; i < N; i++) for (var j = i + 1; j < N; j++) {
           var a = blocks[i], b = blocks[j];
-          if (Math.abs(a.z - b.z) > 5 || !overlap(a, b, 1.5)) continue;
+          if (!overlap(a, b, 4)) continue;
           var aFix = a.layer === 0, bFix = b.layer === 0;
           if (aFix && bFix) continue;
           var dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1, st = 1.5;
@@ -442,6 +448,18 @@
           moved = true;
         }
         blocks.forEach(function (b) {
+          if (b.layer !== 0) { // stay outside the tower exclusion radius
+            var r = Math.hypot(b.x, b.y);
+            if (r < EXCL) {
+              if (r < 1) { b.x = EXCL * 0.7; b.y = -EXCL * 0.7; } else { b.x *= EXCL / r; b.y *= EXCL / r; }
+              moved = true;
+            }
+            // keep the axes label clear and stay inside the frame's left and right edges
+            var lx = b.x + 150, ly = b.y - 150, lr = Math.hypot(lx, ly);
+            if (lr < 105) { var lk = 105 / (lr || 1); b.x = -150 + lx * lk; b.y = 150 + ly * lk; moved = true; }
+            var sd = b.x - b.y;
+            if (Math.abs(sd) > 250) { var sx = (sd - Math.sign(sd) * 250) / 2; b.x -= sx; b.y += sx; moved = true; }
+          }
           b.x = Math.max(-FLOOR + 20, Math.min(FLOOR - 20, b.x));
           b.y = Math.max(-FLOOR + 20, Math.min(FLOOR - 20, b.y));
           if (b.layer !== 0 && b.x + b.y > 260) { var ex = (b.x + b.y - 260) / 2; b.x -= ex; b.y -= ex; }

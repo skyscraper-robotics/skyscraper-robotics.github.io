@@ -383,7 +383,6 @@ figcaption b { color: var(--ink-2); font-weight: 600; }
 .person h3 { font-size: 21px; }
 .person .role { font-family: var(--f-mono); font-size: 12.5px; color: var(--orange-deep); letter-spacing: 0.04em; margin: 4px 0 10px; }
 .person p { font-size: 15px; color: var(--ink-2); line-height: 1.55; }
-.todo { background: color-mix(in srgb, var(--orange) 14%, transparent); outline: 1px dashed var(--orange); padding: 0 3px; }
 
 /* Timeline (design history) */
 .timeline { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px; }
