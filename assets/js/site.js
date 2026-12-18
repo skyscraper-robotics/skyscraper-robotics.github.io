@@ -178,7 +178,7 @@
     }
     // purple tape cross marking the tower base
     [[1, 1], [1, -1]].forEach(function (d) {
-      var L = 118, w = 5, ux = d[0] / Math.SQRT2, uy = d[1] / Math.SQRT2, nx = -uy * w, ny = ux * w;
+      var L = 72, w = 4, ux = d[0] / Math.SQRT2, uy = d[1] / Math.SQRT2, nx = -uy * w, ny = ux * w;
       el('polygon', {
         points: pts([proj(-ux * L + nx, -uy * L + ny, 0), proj(ux * L + nx, uy * L + ny, 0), proj(ux * L - nx, uy * L - ny, 0), proj(-ux * L - nx, -uy * L - ny, 0)]),
         fill: '#7b4fc4'
